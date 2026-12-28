@@ -743,6 +743,7 @@ type
     btnTermLinkLeft, btnTermDirLeft: TSpeedButton;
     btnTermLinkRight, btnTermDirRight: TSpeedButton;
     FTerminalSyncTimer: TTimer;
+    FCloseRetry: TTimer;
     FLastTermCwdLeft: String;
     FLastTermCwdRight: String;
     FLeftTermNeedInit: Boolean;
@@ -805,7 +806,8 @@ type
     procedure HideTrayIconDelayed(Data: PtrInt);
 
     procedure PopupDragDropMenu(var DropParams: TDropParams);
-    procedure CloseNotebook(ANotebook: TFileViewNotebook);
+    function FileViewsBusy: Boolean;
+    procedure RetryClose(Sender: TObject);
 
     procedure DriveListDriveSelected(Sender: TObject; ADriveIndex: Integer;
       APanel: TFilePanelSelect);
@@ -1077,6 +1079,10 @@ type
   { TShellTreeView }
 
   TShellTreeView = class(ShellCtrls.TShellTreeView)
+  private
+    FFolderPaths: array of String;
+    procedure UpdateFolderIcons;
+    function FolderImageIndex(Node: TTreeNode): Integer;
   protected
     function CanExpand(Node: TTreeNode): Boolean; override;
     function ShellTreeViewSort(Node1, Node2: TTreeNode): Integer;
@@ -1103,6 +1109,93 @@ begin
 end;
 
 { TShellTreeView }
+
+procedure TShellTreeView.UpdateFolderIcons;
+const
+  IconNames: array[TUserFolder] of String = ('desktop', 'documents', 'downloads',
+    'music', 'pictures', 'videos');
+var
+  Folder: TUserFolder;
+  Home: String;
+  Bitmap: TBitmap;
+
+  procedure AddFolder(const APath, AIcon: String);
+  var
+    Icon: TBitmap;
+    Index: Integer;
+    Source: TfromWhatBitmapWasLoaded;
+  begin
+    if APath = EmptyStr then Exit;
+    if gIconsExclude and IsInPathList(gIconsExcludeDirs, APath) then Exit;
+
+    if gTreeIconMode = timSystem then
+      Icon:= PixMapManager.GetNativeFolderIcon(APath, Images.Width)
+    else
+    begin
+      Icon:= PixMapManager.LoadBitmapEnhanced(gpPixmapPath + 'places' + PathDelim +
+        AIcon + '.png', Images.Width, True, Color, @Source);
+      if Source <> fwbwlGraphicFile then FreeAndNil(Icon);
+    end;
+    if Icon = nil then Exit;
+    try
+      Index:= Images.Add(Icon, nil);
+      if Index < 1 then Exit;
+      SetLength(FFolderPaths, Index + 1);
+      FFolderPaths[Index]:= ExcludeTrailingPathDelimiter(APath);
+    finally
+      Icon.Free;
+    end;
+  end;
+
+begin
+  Images.BeginUpdate;
+  try
+    Images.Clear;
+    FFolderPaths:= nil;
+    Bitmap:= PixMapManager.GetFolderIcon(gIconsSize, Color);
+    try
+      Images.Add(Bitmap, nil);
+    finally
+      Bitmap.Free;
+    end;
+    if (gTreeIconMode = timStandard) or (gShowIcons = sim_none) or (Images.Count = 0) then Exit;
+
+    Home:= GetHomeDir;
+    AddFolder(Home, 'home');
+    for Folder in TUserFolder do
+      AddFolder(GetUserFolderPath(Folder), IconNames[Folder]);
+    {$IFDEF DARWIN}
+    AddFolder('/Applications', 'applications');
+    AddFolder('/Applications/Utilities', 'utilities');
+    AddFolder('/Library', 'library');
+    AddFolder('/System', 'system');
+    AddFolder('/Users', 'users');
+    AddFolder('/Volumes', 'volumes');
+    AddFolder('/Users/Shared', 'shared');
+    if Home <> EmptyStr then
+    begin
+      Home:= IncludeTrailingPathDelimiter(Home);
+      AddFolder(Home + 'Applications', 'applications');
+      AddFolder(Home + 'Library', 'library');
+      AddFolder(Home + 'Public', 'shared');
+    end;
+    {$ENDIF}
+  finally
+    Images.EndUpdate;
+  end;
+end;
+
+function TShellTreeView.FolderImageIndex(Node: TTreeNode): Integer;
+var
+  I: Integer;
+  FileName: String;
+begin
+  Result:= 0;
+  if (Length(FFolderPaths) = 0) or not (Node is TShellTreeNode) then Exit;
+  FileName:= TShellTreeNode(Node).FullFilename;
+  for I:= 1 to High(FFolderPaths) do
+    if mbCompareFileNames(FileName, FFolderPaths[I]) then Exit(I);
+end;
 
 function TShellTreeView.CanExpand(Node: TTreeNode): Boolean;
 begin
@@ -1897,8 +1990,9 @@ begin
   DCDebug('Drive watcher finished');
 
   // Close all tabs.
-  CloseNotebook(LeftTabs);
-  CloseNotebook(RightTabs);
+  // TFileView.Destroy joins its workers before clearing the display lists.
+  LeftTabs.DestroyAllPages;
+  RightTabs.DestroyAllPages;
 
   FreeAndNil(DrivesList);
 
@@ -1917,6 +2011,21 @@ var
   Index: Integer;
   AForm: TfrmEditor;
 begin
+  // Keep the message loop available for TThread.Synchronize while views load.
+  if FileViewsBusy then
+  begin
+    CanClose:= False;
+    if FCloseRetry = nil then
+    begin
+      FCloseRetry:= TTimer.Create(Self);
+      FCloseRetry.Interval:= 50;
+      FCloseRetry.OnTimer:= @RetryClose;
+    end;
+    FCloseRetry.Enabled:= True;
+    Exit;
+  end;
+  if Assigned(FCloseRetry) then FCloseRetry.Enabled:= False;
+
   if OperationsManager.OperationsCount > 0 then
   begin
     CanClose := MessageDlg(rsMsgFileOperationsActive,
@@ -2548,10 +2657,6 @@ end;
 
 procedure TfrmMain.frmMainClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
-  // Process all queued asynchronous events before closing
-  // (frmMainAfterShow, nbPageAfterMouseDown, etc.).
-  Application.ProcessMessages;
-
   if tb_close_duplicate_when_closing in gDirTabOptions then
   begin
     Commands.cm_CloseDuplicateTabs(['LeftTabs']);
@@ -4494,8 +4599,9 @@ procedure TfrmMain.ShellTreeViewAdvancedCustomDrawItem(Sender: TCustomTreeView;
   Node: TTreeNode; State: TCustomDrawState; Stage: TCustomDrawStage;
   var PaintImages, DefaultDraw: Boolean);
 begin
-  Node.ImageIndex:= 0;
-  Node.SelectedIndex:= 0;
+  if Stage <> cdPrePaint then Exit;
+  Node.ImageIndex:= TShellTreeView(Sender).FolderImageIndex(Node);
+  Node.SelectedIndex:= Node.ImageIndex;
 end;
 
 procedure TfrmMain.pnlLeftResize(Sender: TObject);
@@ -5236,7 +5342,6 @@ begin
       Images := TImageList.Create(Self);
       Images.Width := gIconsSize;
       Images.Height := gIconsSize;
-      Images.Add(PixMapManager.GetFolderIcon(gIconsSize, ShellTreeView.Color), nil);
 
       OnKeyDown := @ShellTreeViewKeyDown;
       OnMouseUp := @ShellTreeViewMouseUp;
@@ -5257,6 +5362,7 @@ begin
       ShellTreeView.SelectionColor := CursorColor;
     end;
     FontOptionsToFont(gFonts[dcfMain], ShellTreeView.Font);
+    TShellTreeView(ShellTreeView).UpdateFolderIcons;
   end;
 end;
 
@@ -5566,6 +5672,11 @@ begin
          Exit(1);
     end;
     QuickViewClose;
+    if Assigned(ANoteBook.View[iPageIndex]) and ANoteBook.View[iPageIndex].HasPendingTasks then
+    begin
+      ANoteBook.Page[iPageIndex].DeferClose;
+      Exit(1);
+    end;
     ANoteBook.RemovePage(iPageIndex);
 
     if UserAnswer=mmrAll then Result:=3 else Result:= 0;
@@ -8192,13 +8303,30 @@ begin
   TThread.ExecuteInThread(@AData.GetFreeSpaceInThread);
 end;
 
-procedure TfrmMain.CloseNotebook(ANotebook: TFileViewNotebook);
-var
-  I: Integer;
+function TfrmMain.FileViewsBusy: Boolean;
+
+  function Busy(Notebook: TFileViewNotebook): Boolean;
+  var
+    I: Integer;
+    View: TFileView;
+  begin
+    for I:= 0 to Notebook.PageCount - 1 do
+    begin
+      View:= Notebook.View[I];
+      if Assigned(View) and View.HasPendingTasks then Exit(True);
+    end;
+    Result:= False;
+  end;
+
 begin
-  for I := 0 to ANotebook.PageCount - 1 do
-    ANotebook.View[I].Clear;
-  ANotebook.DestroyAllPages;
+  Result:= Busy(LeftTabs) or Busy(RightTabs);
+end;
+
+procedure TfrmMain.RetryClose(Sender: TObject);
+begin
+  if FileViewsBusy then Exit;
+  FCloseRetry.Enabled:= False;
+  Close;
 end;
 
 procedure TfrmMain.DriveListDriveSelected(Sender: TObject; ADriveIndex: Integer;

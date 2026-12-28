@@ -36,6 +36,8 @@ type
   TfrmOptionsIcons = class(TOptionsEditor)
     cbDiskIconsSize: TComboBox;
     cbIconsOnButtons: TCheckBox;
+    lblTreeIcons: TLabel;
+    cmbTreeIcons: TComboBox;
     cbIconsShowOverlay: TCheckBox;
     cbIconsExclude: TCheckBox;
     cbIconsInMenusSize: TComboBox;
@@ -116,6 +118,7 @@ begin
   cbIconsSize.Enabled := not rbIconsShowNone.Checked;
   cbIconsShowOverlay.Enabled := not rbIconsShowNone.Checked;
   chkShowHiddenDimmed.Enabled := not rbIconsShowNone.Checked;
+  cmbTreeIcons.Enabled := not rbIconsShowNone.Checked;
   gbDisableSpecialIcons.Enabled := not rbIconsShowNone.Checked;
 end;
 
@@ -149,6 +152,9 @@ var
   AIconSize: String;
 begin
   inherited Init;
+  cmbTreeIcons.Items.Add(rsTreeIconsStandard);
+  cmbTreeIcons.Items.Add(rsTreeIconsSystem);
+  cmbTreeIcons.Items.Add(rsTreeIconsFluent);
   // Qt bindings support only 16px icons for menu items
 {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   cbIconsInMenusSize.Visible:= False;
@@ -194,6 +200,7 @@ begin
   cbIconsSizeChange(nil);
   cbDiskIconsSizeChange(nil);
   cbIconsOnButtons.Checked := Application.ShowButtonGlyphs = sbgAlways;
+  cmbTreeIcons.ItemIndex := Ord(gTreeIconMode);
 end;
 
 function TfrmOptionsIcons.Save: TOptionsEditorSaveFlags;
@@ -248,6 +255,8 @@ begin
   gIconsExcludeDirs := edtIconsExcludeDirs.Text;
   gIconsInMenus := cbIconsInMenus.Checked;
   gShowHiddenDimmed := chkShowHiddenDimmed.Checked;
+  if cmbTreeIcons.ItemIndex >= 0 then
+    gTreeIconMode := TTreeIconMode(cmbTreeIcons.ItemIndex);
 
   if cbIconsOnButtons.Checked then
   begin
