@@ -124,6 +124,7 @@ type
     }
     FExtToMimeIconName: TFPDataHashTable;
     FIconTheme: TIconTheme;
+    FSystemThemeInitialized: Boolean;
     FHomeFolder: String;
     {$ENDIF}
     {en
@@ -1672,6 +1673,7 @@ begin
     begin
       LoadMimeIconNames; // For use with GetMimeIcon
       FIconTheme.Load; // Load system icon theme.
+      FSystemThemeInitialized:= True;
       LoadLegacyPixmaps;
     end;
   {$ENDIF}
@@ -2842,7 +2844,19 @@ begin
       Result:= TDarwinImageUtil.toBitmap(TDarwinImageUtil.getBestWithSize(Image, ASize));
     {$ELSEIF DEFINED(XDG)}
     IconName:= GioFileGetIcon(APath);
-    if IconName <> EmptyStr then Result:= LoadIconThemeBitmap(IconName, ASize);
+    if IconName = EmptyStr then Exit;
+    FPixmapsLock.Acquire;
+    try
+      // The file panel may use standard icons while the tree uses the desktop theme.
+      if not FSystemThemeInitialized then
+      begin
+        FIconTheme.Load;
+        FSystemThemeInitialized:= True;
+      end;
+      Result:= LoadThemeIcon(FIconTheme, IconName, ASize);
+    finally
+      FPixmapsLock.Release;
+    end;
     {$ENDIF}
   except
     on E: Exception do
