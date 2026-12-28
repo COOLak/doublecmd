@@ -22,9 +22,20 @@ jobs:
           lazarus-version: stable
           with-cache: false
       - if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: fpc/Lazarus
+          ref: 87eb622b66083d9b9e87f787ccf788ce47165388
+          path: lcl-src
+          persist-credentials: false
+      - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y lazarus libgtk2.0-dev libdbus-1-dev xvfb xauth adwaita-icon-theme
+          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth adwaita-icon-theme
+          make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          mkdir -p "$HOME/.lazarus"
+          sed "s|__LAZARUSDIR__|$PWD/lcl-src|g" lcl-src/tools/install/linux/environmentoptions.xml > "$HOME/.lazarus/environmentoptions.xml"
+          echo "$PWD/lcl-src" >> "$GITHUB_PATH"
       - if: runner.os == 'Windows'
         shell: cmd
         run: |
