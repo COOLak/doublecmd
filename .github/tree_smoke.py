@@ -3,8 +3,12 @@ import os
 import subprocess
 
 root = Path.cwd()
-cfg = root / 'tree-test'
+mode = os.environ.get('PANEL_MODE', '3')
+cfg = root / ('tree-test-' + mode)
 cfg.mkdir()
+(cfg / 'doublecmd.xml').write_text(
+    '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
+    f'<Icons><ShowMode>{mode}</ShowMode></Icons></doublecmd>')
 win = os.name == 'nt'
 if not win:
     names = ['DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS']
@@ -30,5 +34,6 @@ except subprocess.TimeoutExpired:
     raise
 data = log.read_text(errors='replace') if log.exists() else ''
 print(data[-3500:])
+assert 'TREE_PANEL ' + mode in data
 assert run.returncode == 0 and 'TREE_OK' in data
 assert not (cfg / 'doublecmd.err').exists()

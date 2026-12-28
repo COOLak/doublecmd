@@ -140,6 +140,7 @@ begin
     {$ENDIF}
   end;
   DCDebug('TREE_PATHS 6');
+  DCDebug('TREE_PANEL ' + IntToStr(Ord(gShowIcons)));
   gSeparateTree:= True;
   for Mode in TTreeIconMode do
   begin

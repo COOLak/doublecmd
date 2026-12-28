@@ -62,6 +62,12 @@ jobs:
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME
-          dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
+          PANEL_MODE=1 dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
+          PANEL_MODE=3 dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
       - if: runner.os == 'Windows'
-        run: python .github/tree_smoke.py
+        run: |
+          $env:PANEL_MODE = "1"
+          python .github/tree_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PANEL_MODE = "3"
+          python .github/tree_smoke.py
