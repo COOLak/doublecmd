@@ -278,6 +278,10 @@ begin
       // in Application.CreateForm above.
       uKeyboard.HookKeyboardLayoutChanged;
 
+      {$IFDEF LINUX}
+      frmMain.Show;
+      Application.ProcessMessages;
+      {$ENDIF}
       TestTree;
       Application.Run;
 

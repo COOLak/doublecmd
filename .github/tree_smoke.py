@@ -17,8 +17,17 @@ if not win:
     os.environ['XDG_CONFIG_HOME'] = str(cfg)
 exe = root / ('doublecmd.exe' if win else 'doublecmd')
 log = cfg / 'debug.log'
-run = subprocess.run([exe, '--no-splash', f'--config-dir={cfg}{os.sep}',
-                      f'--debug-log={log}', '-L', cfg, '-R', cfg], timeout=60)
+run = subprocess.Popen([exe, '--no-splash', f'--config-dir={cfg}{os.sep}',
+                      f'--debug-log={log}', '-L', cfg, '-R', cfg])
+try:
+    run.wait(timeout=45)
+except subprocess.TimeoutExpired:
+    print(log.read_text(errors='replace')[-3000:] if log.exists() else 'No debug log')
+    if not win:
+        subprocess.run(['xwininfo', '-root', '-tree'], timeout=5)
+    run.kill()
+    run.wait()
+    raise
 data = log.read_text(errors='replace') if log.exists() else ''
 print(data[-3500:])
 assert run.returncode == 0 and 'TREE_OK' in data

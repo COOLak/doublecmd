@@ -31,7 +31,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth adwaita-icon-theme
+          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs
           make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
           mkdir -p "$HOME/.lazarus"
           sed "s|__LAZARUSDIR__|$PWD/lcl-src|g" lcl-src/tools/install/linux/environmentoptions.xml > "$HOME/.lazarus/environmentoptions.xml"
@@ -50,6 +50,6 @@ jobs:
           ./build.sh components gtk2
           lazbuild src/doublecmd.lpi --bm=release --ws=gtk2
       - if: runner.os == 'Linux'
-        run: xvfb-run -a python3 .github/tree_smoke.py
+        run: dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
       - if: runner.os == 'Windows'
         run: python .github/tree_smoke.py
