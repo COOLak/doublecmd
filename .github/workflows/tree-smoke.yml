@@ -32,6 +32,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs
+          git -C lcl-src apply ../.github/lcl.patch
           make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
           mkdir -p "$HOME/.lazarus"
           sed "s|__LAZARUSDIR__|$PWD/lcl-src|g" lcl-src/tools/install/linux/environmentoptions.xml > "$HOME/.lazarus/environmentoptions.xml"
@@ -50,6 +51,17 @@ jobs:
           ./build.sh components gtk2
           lazbuild src/doublecmd.lpi --bm=release --ws=gtk2
       - if: runner.os == 'Linux'
-        run: dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
+        name: Check directory enumeration
+        run: |
+          fpc -dLCL -dLCLgtk2 -Fulcl-src/lcl/units/x86_64-linux/gtk2 -Fulcl-src/lcl/units/x86_64-linux \
+            -Fulcl-src/components/lazutils/lib/x86_64-linux -Fulcl-src/packager/units/x86_64-linux \
+            -Fulcl-src/test/lcltests -FE. .github/testscan.lpr
+          xvfb-run -a ./testscan
+      - if: runner.os == 'Linux' && !cancelled()
+        name: Run with the Adwaita desktop theme
+        run: |
+          echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
+          export XDG_CURRENT_DESKTOP=GNOME
+          dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
       - if: runner.os == 'Windows'
         run: python .github/tree_smoke.py

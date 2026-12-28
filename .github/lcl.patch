@@ -1,0 +1,130 @@
+diff --git a/lcl/shellctrls.pas b/lcl/shellctrls.pas
+index 27035d2f..9c065b31 100644
+--- a/lcl/shellctrls.pas
++++ b/lcl/shellctrls.pas
+@@ -1031,7 +1031,7 @@ procedure GetFilesInDirectory(const ABaseDir: string; AMask: string;
+   ASortCompare: TFileItemCompareEvent = nil);
+ var
+   DirInfo: TSearchRec;
+-  FindResult, i: Integer;
++  FindResult: Integer;
+   IsDirectory, IsValidDirectory, IsHidden, AddFile, UseMaskList, CaseSens: Boolean;
+   SearchStr, ShortFilename: string;
+   MaskList: TMaskList = nil;
+@@ -1045,7 +1045,6 @@ begin
+   {$if defined(windows) and not defined(wince)}
+   // disables the error dialog, while enumerating not-available drives
+   // for example listing A: path, without diskette present.
+-  // WARNING: Since Application.ProcessMessages is called, it might effect some operations!
+   ErrMode:=SetErrorMode(SEM_FAILCRITICALERRORS or SEM_NOALIGNMENTFAULTEXCEPT or SEM_NOGPFAULTERRORBOX or SEM_NOOPENFILEERRORBOX);
+   try
+   {$endif}
+@@ -1087,12 +1086,13 @@ begin
+             Files := TFileItemAVLTree.CreateFileItemCompare(ASortCompare);
+       end;
+ 
+-      i := 0;
+       if UseMaskList then
+         SearchStr := IncludeTrailingPathDelimiter(ABaseDir) + AllFilesMask
+       else
+         SearchStr := IncludeTrailingPathDelimiter(ABaseDir) + AMask; //single mask, let FindFirst/FindNext handle matching
+ 
++      // Callers retain tree nodes and list items across this scan. Dispatching
++      // messages here could refresh the control and destroy those objects.
+       FindResult := FindFirstUTF8(SearchStr, faAnyFile, DirInfo);
+       while (FindResult = 0) do
+       begin
+@@ -1101,12 +1101,6 @@ begin
+         //no need to call MaskListMatches (which loops through all masks) if ShortFileName is '.' or '..' since we never process this
+         if ((not UseMaskList) or MaskList.Matches(DirInfo.Name)) and IsValidDirectory  then
+         begin
+-          inc(i);
+-          if i = 100 then
+-          begin
+-            Application.ProcessMessages;
+-            i := 0;
+-          end;
+           IsDirectory := (DirInfo.Attr and FaDirectory = FaDirectory);
+           IsHidden := (DirInfo.Attr and faHidden{%H-} = faHidden{%H-});
+ 
+diff --git a/test/lcltests/testshellctrls.pas b/test/lcltests/testshellctrls.pas
+new file mode 100644
+index 00000000..606876a4
+--- /dev/null
++++ b/test/lcltests/testshellctrls.pas
+@@ -0,0 +1,62 @@
++unit TestShellCtrls;
++
++{$mode objfpc}{$H+}
++
++interface
++
++uses
++  Classes, SysUtils, fpcunit, testregistry, Forms, ShellCtrls;
++
++type
++  TTestShellCtrls = class(TTestCase)
++  private
++    FCalled: Boolean;
++    procedure OnQueuedCall(Data: PtrInt);
++  published
++    procedure TestEnumerationDefersQueuedCalls;
++  end;
++
++implementation
++
++procedure TTestShellCtrls.OnQueuedCall(Data: PtrInt);
++begin
++  FCalled := True;
++end;
++
++procedure TTestShellCtrls.TestEnumerationDefersQueuedCalls;
++const
++  FolderCount = 201;
++var
++  Dir: String;
++  Files: TStringList;
++  I: Integer;
++  Id: TGUID;
++begin
++  CreateGUID(Id);
++  Dir := IncludeTrailingPathDelimiter(GetTempDir(False)) + GUIDToString(Id);
++  AssertTrue(CreateDir(Dir));
++  Files := TStringList.Create;
++  try
++    for I := 1 to FolderCount do
++      AssertTrue(CreateDir(Dir + PathDelim + IntToStr(I)));
++    FCalled := False;
++    Application.QueueAsyncCall(@OnQueuedCall, 0);
++    TCustomShellTreeView.GetFilesInDir(Dir, '*', [otFolders], Files);
++    AssertEquals(FolderCount, Files.Count);
++    AssertFalse('A queued call ran inside directory enumeration', FCalled);
++    Application.ProcessMessages;
++    AssertTrue('The call must still be pending after enumeration', FCalled);
++  finally
++    Application.RemoveAsyncCalls(Self);
++    for I := 0 to Files.Count - 1 do
++      Files.Objects[I].Free;
++    Files.Free;
++    for I := 1 to FolderCount do
++      RemoveDir(Dir + PathDelim + IntToStr(I));
++    RemoveDir(Dir);
++  end;
++end;
++
++initialization
++  RegisterTest(TTestShellCtrls);
++end.
+diff --git a/test/testunits.pas b/test/testunits.pas
+index cc635a91..037ba44d 100644
+--- a/test/testunits.pas
++++ b/test/testunits.pas
+@@ -32,7 +32,7 @@ uses
+   // lazutils
+   TestLazUtils, TestLazFileUtils, TestLazUTF8, TestLazUTF16, TestLConvEncoding, TestAvgLvlTree,
+   // lcltests
+-  TestPen, TestPreferredSize, TestTextStrings, TestListView, TestGraphUtil, TestLazCanvasCopyRect,
++  TestPen, TestPreferredSize, TestTextStrings, TestListView, TestShellCtrls, TestGraphUtil, TestLazCanvasCopyRect,
+   TestLazCanvas, TestAlignControls
+   {$IFDEF LCLCustomDrawn}
+   , TestCustomDrawnStretchMaskBlt
