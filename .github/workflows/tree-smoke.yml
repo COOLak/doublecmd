@@ -1,0 +1,44 @@
+name: Directory tree smoke test
+on:
+  push:
+    branches: [tree-icons-tests]
+permissions:
+  contents: read
+jobs:
+  tree:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: doublecmd/lazarus-install@7c84c12695900394c873db3a7484873c61f68dbe
+        with:
+          lazarus-version: stable
+          with-cache: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lazarus libgtk2.0-dev libdbus-1-dev xvfb xauth adwaita-icon-theme
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          fpc -iV
+          lazbuild --version
+          call build.bat components
+          lazbuild src\doublecmd.lpi --bm=release --ws=win32
+      - if: runner.os == 'Linux'
+        run: |
+          fpc -iV
+          lazbuild --version
+          ./build.sh components gtk2
+          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python3 .github/tree_smoke.py
+      - if: runner.os == 'Windows'
+        run: python .github/tree_smoke.py
