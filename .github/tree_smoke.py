@@ -39,3 +39,5 @@ print(data[-3500:])
 assert 'TREE_PANEL ' + mode in data
 assert run.returncode == 0 and 'TREE_OK' in data
 assert not (cfg / 'doublecmd.err').exists()
+assert 'PANELS_IDLE' in data and 'Shutting down PixmapManager' in data
+assert 'Access violation' not in data and 'EAccessViolation' not in data
