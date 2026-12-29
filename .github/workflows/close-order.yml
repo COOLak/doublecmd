@@ -1,0 +1,61 @@
+name: Check file view shutdown on GTK2
+on:
+  push:
+    branches: [ci/close-order]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [3332, 3334, 3336, 3338]
+        group: [shutdown]
+    env:
+      GROUP: ${{ matrix.group }}
+      SEED: ${{ matrix.seed }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 30
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: fpc/Lazarus
+          ref: 87eb622b66083d9b9e87f787ccf788ce47165388
+          path: lcl-src
+          persist-credentials: false
+      - name: Prepare pinned application and toolkit
+        run: |
+          set -eu
+          base=9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
+          cp .github/lifecycle.py "$RUNNER_TEMP/"
+          git checkout --detach "$base"
+      - name: Build release
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs openbox wmctrl
+          make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          mkdir -p "$HOME/.lazarus"
+          sed "s|__LAZARUSDIR__|$PWD/lcl-src|g" lcl-src/tools/install/linux/environmentoptions.xml > "$HOME/.lazarus/environmentoptions.xml"
+          export PATH="$PWD/lcl-src:$PATH"
+          fpc -iV
+          lazbuild --version
+          ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
+          git fetch --no-tags --depth=2 https://github.com/doublecmd/doublecmd.git refs/pull/3332/head
+          test "$(git rev-parse FETCH_HEAD)" = dc0303854b3cfcfdc2807d9eb7cc1d8cc220b8d1
+          git diff FETCH_HEAD^ FETCH_HEAD | git apply --index
+          test "$(git write-tree)" = ab89601706ee40e35871eec9271064ca42f744ef
+          target="$RUNNER_TEMP/programs/close"
+          mkdir -p "$target"
+          git archive "$(git write-tree)" | tar -xf - -C "$target"
+          sed -i 's/UseLineInfoUnit Value="False"/UseLineInfoUnit Value="True"/g;s/UseExternalDbgSyms Value="True"/UseExternalDbgSyms Value="False"/g' src/doublecmd.lpi
+          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
+          cp doublecmd "$target/doublecmd"
+      - name: Record application lifecycle on close
+        run: |
+          echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
+          export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
+          dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/lifecycle.py"
