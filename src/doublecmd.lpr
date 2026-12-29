@@ -129,7 +129,7 @@ var
   Mode: TTreeIconMode;
   Folder: TUserFolder;
   Path: String;
-  Count: Integer;
+  Count, I, Idle: Integer;
 begin
   for Folder in TUserFolder do
   begin
@@ -153,6 +153,20 @@ begin
     if (Mode = timFluent) and (Count <> 8) then Halt(25);
   end;
   DCDebug('TREE_OK');
+  Idle:= 0;
+  for I:= 1 to 1000 do
+  begin
+    Application.ProcessMessages;
+    if frmMain.LeftTabs.View[0].isLoadProcessing or
+       frmMain.RightTabs.View[0].isLoadProcessing then
+      Idle:= 0
+    else
+      Inc(Idle);
+    if Idle >= 100 then Break;
+    Sleep(10);
+  end;
+  if Idle < 100 then Halt(26);
+  DCDebug('PANELS_IDLE');
   frmMain.Close;
 end;
 
