@@ -170,7 +170,7 @@ begin
     begin
       Path:= GetUserFolderPath(Folder);
       if Differs(Path) then Inc(Changed);
-      if Differs(IncludeTrailingPathDelimiter(gpCfgDir) + ExtractFileName(Path)) then Halt(42);
+      if Differs(IncludeTrailingPathDelimiter(gpCfgDir) + 'Projects' + PathDelim + ExtractFileName(Path)) then Halt(42);
     end;
     DCDebug('PANEL_MODE '+IntToStr(Ord(Mode))+' CHANGED '+IntToStr(Changed));
     if (Mode = timStandard) and (Changed <> 0) then Halt(43);
