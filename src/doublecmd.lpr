@@ -82,7 +82,7 @@ uses
   uGlobsPaths,
   uGlobs,
   fHackForm,
-  fMain,
+  fMain, uThreadCoordinator, uColumnsFileView,
   uAccentsUtils,
   dmHigh, dmHelpManager, dmCommonData,
   uShowMsg,
@@ -122,6 +122,69 @@ uses
 var
   LogPath: String;
 {$ENDIF}
+
+type
+  TCloseTask = class
+    procedure Work(const A: TObject);
+    procedure Finish;
+  end;
+
+var
+  Completed: Boolean;
+
+procedure TCloseTask.Work(const A: TObject);
+begin
+  Sleep(350);
+end;
+
+procedure TCloseTask.Finish;
+begin
+  Completed:= True;
+  DCDebug('TASK_DONE');
+end;
+
+procedure CheckClose;
+var
+  Worker: TCloseTask;
+  Task: TBGTask;
+  I, Target: Integer;
+  CanClose, ClosingTab: Boolean;
+begin
+  ClosingTab:= GetEnvironmentVariable('CHECK_CLOSE') = 'tab';
+  Target:= 0;
+  if ClosingTab then
+  begin
+    frmMain.LeftTabs.NewPage(frmMain.LeftTabs.View[0]);
+    if frmMain.LeftTabs.PageCount <> 2 then Halt(31);
+    Target:= 1;
+  end;
+  Worker:= TCloseTask.Create;
+  Task:= TBGTask.Create(frmMain.LeftTabs.View[Target], @Worker.Work, nil);
+  Task.onFinishedUI:= @Worker.Finish;
+  BGManager.background(Task);
+  if ClosingTab then
+  begin
+    frmMain.RemovePage(frmMain.LeftTabs, Target);
+    if frmMain.LeftTabs.PageCount <> 2 then Halt(32);
+    for I:= 1 to 1000 do
+    begin
+      Application.ProcessMessages;
+      if frmMain.LeftTabs.PageCount = 1 then Break;
+      Sleep(5);
+    end;
+    if not Completed or (frmMain.LeftTabs.PageCount <> 1) then Halt(33);
+    DCDebug('TAB_CLOSED');
+    Worker.Free;
+    frmMain.Close;
+  end
+  else
+  begin
+    CanClose:= True;
+    frmMain.FormCloseQuery(frmMain, CanClose);
+    if CanClose then Halt(34);
+    DCDebug('QUIT_DEFERRED');
+  end;
+end;
 
 begin
   // Initialize again
@@ -246,8 +309,11 @@ begin
       // in Application.CreateForm above.
       uKeyboard.HookKeyboardLayoutChanged;
 
+      {$IFDEF LINUX}
       frmMain.Show;
+      {$ENDIF}
       Application.ProcessMessages;
+      CheckClose;
       Application.Run;
 
       if not UniqueInstance.isAnotherDCRunningWhileIamTerminating then
