@@ -1,0 +1,66 @@
+name: Immediate shutdown with both changes
+on:
+  push:
+    branches: [ci/recombined-close]
+permissions:
+  contents: read
+jobs:
+  tree:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: doublecmd/lazarus-install@7c84c12695900394c873db3a7484873c61f68dbe
+        with:
+          lazarus-version: stable
+          with-cache: false
+      - if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: fpc/Lazarus
+          ref: 87eb622b66083d9b9e87f787ccf788ce47165388
+          path: lcl-src
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs
+          make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          mkdir -p "$HOME/.lazarus"
+          sed "s|__LAZARUSDIR__|$PWD/lcl-src|g" lcl-src/tools/install/linux/environmentoptions.xml > "$HOME/.lazarus/environmentoptions.xml"
+          echo "$PWD/lcl-src" >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          fpc -iV
+          lazbuild --version
+          call build.bat components
+          lazbuild src\doublecmd.lpi --bm=release --ws=win32
+      - if: runner.os == 'Linux'
+        run: |
+          fpc -iV
+          lazbuild --version
+          ./build.sh components gtk2
+          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2
+      - if: runner.os == 'Linux'
+        name: Run with the Adwaita desktop theme
+        run: |
+          echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
+          export XDG_CURRENT_DESKTOP=GNOME
+          export GSETTINGS_BACKEND=memory
+          PANEL_MODE=1 dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
+          PANEL_MODE=3 dbus-run-session -- xvfb-run -a python3 .github/tree_smoke.py
+      - if: runner.os == 'Windows'
+        run: |
+          $env:PANEL_MODE = "1"
+          python .github/tree_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PANEL_MODE = "3"
+          python .github/tree_smoke.py

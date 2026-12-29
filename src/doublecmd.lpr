@@ -79,6 +79,7 @@ uses
   {$IF DEFINED(NIGHTLY_BUILD)}
   un_lineinfo,
   {$ENDIF}
+  uSysFolders,
   uGlobsPaths,
   uGlobs,
   fHackForm,
@@ -122,6 +123,38 @@ uses
 var
   LogPath: String;
 {$ENDIF}
+
+procedure TestTree;
+var
+  Mode: TTreeIconMode;
+  Folder: TUserFolder;
+  Path: String;
+  Count: Integer;
+begin
+  for Folder in TUserFolder do
+  begin
+    Path:= GetUserFolderPath(Folder);
+    if Path = '' then Halt(21);
+    {$IFDEF LINUX}
+    if Pos('Moved ', Path) = 0 then Halt(22);
+    {$ENDIF}
+  end;
+  DCDebug('TREE_PATHS 6');
+  DCDebug('TREE_PANEL ' + IntToStr(Ord(gShowIcons)));
+  gSeparateTree:= True;
+  for Mode in TTreeIconMode do
+  begin
+    gTreeIconMode:= Mode;
+    frmMain.UpdateShellTreeView;
+    Count:= frmMain.ShellTreeView.Images.Count;
+    DCDebug('TREE_MODE ' + IntToStr(Ord(Mode)) + ' ICONS ' + IntToStr(Count));
+    if (Mode = timStandard) and (Count <> 1) then Halt(23);
+    if (Mode = timSystem) and (Count < 2) then Halt(24);
+    if (Mode = timFluent) and (Count <> 8) then Halt(25);
+  end;
+  DCDebug('TREE_OK');
+  frmMain.Close;
+end;
 
 begin
   // Initialize again
@@ -246,8 +279,11 @@ begin
       // in Application.CreateForm above.
       uKeyboard.HookKeyboardLayoutChanged;
 
+      {$IFDEF LINUX}
       frmMain.Show;
       Application.ProcessMessages;
+      {$ENDIF}
+      TestTree;
       Application.Run;
 
       if not UniqueInstance.isAnotherDCRunningWhileIamTerminating then
