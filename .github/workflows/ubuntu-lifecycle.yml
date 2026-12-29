@@ -1,4 +1,4 @@
-name: Ubuntu panel lifecycle repeats
+name: Interleaved Ubuntu panel lifecycle
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -8,12 +8,6 @@ jobs:
   run:
     runs-on: ubuntu-24.04
     timeout-minutes: 22
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [master, original, icons, close, both, watcher]
-    env:
-      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -29,28 +23,8 @@ jobs:
         run: |
           set -eu
           base=9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
-          if [ "$VARIANT" = original ]; then
-            base=baa8568332a91600cd8e49eb7b8a2e7b3dbf6754
-          fi
-          cp .github/lifecycle.py .github/lifecycle-lcl.patch "$RUNNER_TEMP/"
+          cp .github/lifecycle.py "$RUNNER_TEMP/"
           git checkout --detach "$base"
-          apply_pr() {
-            git fetch --no-tags --depth=2 https://github.com/doublecmd/doublecmd.git "refs/pull/$1/head"
-            test "$(git rev-parse FETCH_HEAD)" = "$2"
-            git diff --binary FETCH_HEAD^ FETCH_HEAD | git apply --index
-          }
-          case "$VARIANT" in
-            icons|both|all) apply_pr 3330 5dd52fb1bd81e57623dc102acd7ecc2017c024db ;;
-          esac
-          case "$VARIANT" in
-            close|both|all) apply_pr 3332 dc0303854b3cfcfdc2807d9eb7cc1d8cc220b8d1 ;;
-          esac
-          case "$VARIANT" in
-            lcl|all) git -C lcl-src apply --include=lcl/shellctrls.pas --index "$RUNNER_TEMP/lifecycle-lcl.patch" ;;
-            watcher) apply_pr 3334 3df2c6ca852fd595016fce3c2fc82250acd9ab47 ;;
-          esac
-          git diff --exit-code "$base" -- src/doublecmd.lpr
-          echo "BUILD $VARIANT $(git write-tree) $(git -C lcl-src write-tree)"
       - name: Build release
         run: |
           sudo apt-get update -qq
@@ -62,8 +36,29 @@ jobs:
           fpc -iV
           lazbuild --version
           ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
-          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
-      - name: Repeat 64 launches with system file icons
+          capture_build() {
+            local target="$RUNNER_TEMP/programs/$1"
+            local tree=$(git write-tree)
+            echo "BUILD $1 $tree $(git -C lcl-src write-tree)"
+            test "$tree" = "$2"
+            mkdir -p "$target"
+            git archive "$tree" | tar -xf - -C "$target"
+            lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
+            cp doublecmd "$target/doublecmd"
+          }
+          test_pr() {
+            git fetch --no-tags --depth=2 https://github.com/doublecmd/doublecmd.git "refs/pull/$1/head"
+            test "$(git rev-parse FETCH_HEAD)" = "$2"
+            git diff --binary FETCH_HEAD^ FETCH_HEAD > "$RUNNER_TEMP/change.patch"
+            git apply --index "$RUNNER_TEMP/change.patch"
+            capture_build "$3" "$4"
+            git apply -R --cached "$RUNNER_TEMP/change.patch"
+            git restore --worktree -- src install language
+          }
+          capture_build master 8d0feb63c8fcd3415ad02dd6609033a21a0e41e4
+          test_pr 3332 dc0303854b3cfcfdc2807d9eb7cc1d8cc220b8d1 close ab89601706ee40e35871eec9271064ca42f744ef
+          test_pr 3330 5dd52fb1bd81e57623dc102acd7ecc2017c024db icons 70b8e4b11b6ca52e411a9891a50810a74d9e42ec
+      - name: Compare three builds on the same machine
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
