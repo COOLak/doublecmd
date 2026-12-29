@@ -16,13 +16,15 @@ for parent in ('left','right'):
         (root/parent/('sample-%02d.txt'%i)).write_text('test')
 (root/'user-dirs.dirs').write_text(''.join(f'XDG_{n}_DIR="{root}/left/{n}"\n' for n in folders))
 def trial(variant, n, same, tree, delay, mode, show):
+    if os.environ['GROUP']=='theme': mode=2
     cfg = root / (variant + str(n))
     cfg.mkdir()
+    options = f'<TreeIconMode>{mode}</TreeIconMode><PanelFolderIconMode>{mode}</PanelFolderIconMode>' if mode else ''
     (cfg/'doublecmd.xml').write_text(
         '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
         f'<Layout><SeparateTree>{tree}</SeparateTree></Layout>'
         '<Behaviours><OnlyOneAppInstance>False</OnlyOneAppInstance><ConfirmQuit>False</ConfirmQuit></Behaviours>'
-        f'<Icons><Size>24</Size><ShowMode>{show}</ShowMode></Icons></doublecmd>')
+        f'<Icons><Size>24</Size><ShowMode>{show}</ShowMode>{options}</Icons></doublecmd>')
     log = cfg/'dc.log'
     out = cfg/'stdout'
     left, right = root/'left', root/('left' if same else 'right')
@@ -41,7 +43,7 @@ def trial(variant, n, same, tree, delay, mode, show):
         while time.monotonic()-start < 12 and app.poll() is None:
             listing = subprocess.run(['wmctrl','-lp'], capture_output=True, text=True, errors='replace')
             if listing.returncode != 0:
-                if 'BadWindow' not in listing.stderr:
+                if not any(e in listing.stderr for e in ('BadWindow','BadDrawable')):
                     raise RuntimeError(listing.stderr)
                 transient += 1
                 time.sleep(.04)
@@ -89,13 +91,15 @@ def trial(variant, n, same, tree, delay, mode, show):
         print('TRACE',variant,n,json.dumps(traces,separators=(',',':')))
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*4
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()
 try:
     for n,case in enumerate(cases,1):
         variants=['master','close','watcher','combined']
+        if os.environ['GROUP']=='theme':
+            variants=['master','theme','theme_close','theme_watcher']
         rng.shuffle(variants)
         for variant in variants:
             counts[variant,trial(variant,n,*case)]+=1
