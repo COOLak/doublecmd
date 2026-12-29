@@ -4,7 +4,8 @@ import subprocess
 
 root = Path.cwd()
 mode = os.environ.get('PANEL_MODE', '3')
-cfg = root / ('tree-test-' + mode)
+case = mode + '-' + os.environ['TRIAL']
+cfg = root / ('tree-test-' + case)
 cfg.mkdir()
 (cfg / 'doublecmd.xml').write_text(
     '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
@@ -12,7 +13,7 @@ cfg.mkdir()
 win = os.name == 'nt'
 if not win:
     names = ['DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS']
-    xdg = root / ('xdg-' + mode)
+    xdg = root / ('xdg-' + case)
     xdg.mkdir()
     paths = []
     for name in names:
