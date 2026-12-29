@@ -1,0 +1,25 @@
+diff --git a/src/platform/unix/ugio.pas b/src/platform/unix/ugio.pas
+index 7498683..ab69f51 100644
+--- a/src/platform/unix/ugio.pas
++++ b/src/platform/unix/ugio.pas
+@@ -113,4 +113,5 @@ begin
+   Result:= EmptyStr;
+   if not HasGio then Exit;
++  // GIO owns the default source. Only the lookup returns a new reference.
+   SchemaSource:= g_settings_schema_source_get_default();
+   if Assigned(SchemaSource) then
+@@ -130,7 +131,6 @@ begin
+         g_object_unref(Settings);
+       end;
+-      g_object_unref(PGObject(SettingsSchema));
++      g_settings_schema_unref(SettingsSchema);
+     end;
+-    g_object_unref(PGObject(SchemaSource));
+   end;
+ end;
+@@ -293,4 +293,5 @@ begin
+     Assert(@g_settings_schema_source_get_default <> nil, 'g_settings_schema_source_get_default');
+     Assert(@g_settings_schema_source_lookup <> nil, 'g_settings_schema_source_lookup');
++    Assert(@g_settings_schema_unref <> nil, 'g_settings_schema_unref');
+     Assert(@g_content_type_guess <> nil, 'g_content_type_guess');
+   except

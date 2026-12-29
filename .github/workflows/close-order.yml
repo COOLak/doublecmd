@@ -1,7 +1,7 @@
 name: Repeat GTK2 file view shutdown with the release build
 on:
   push:
-    branches: [ci/close-recheck]
+    branches: [ci/gtk-crosscheck]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [3346, 3350, 3360, 3362]
+        seed: [3362, 3364]
         group: [shutdown]
     env:
       GROUP: ${{ matrix.group }}
@@ -42,9 +42,13 @@ jobs:
           fpc -iV
           lazbuild --version
           ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
+          test "$(git rev-parse HEAD:src)" = f4f7fc74660240171e7745a1d5e8ce014db21374
+          if test "$SEED" = 3364; then
+            git apply --index .github/schema.patch
+          fi
           target="$RUNNER_TEMP/programs/close"
           mkdir -p "$target"
-          git archive HEAD | tar -xf - -C "$target"
+          git archive "$(git write-tree)" | tar -xf - -C "$target"
           lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
           cp doublecmd "$target/doublecmd"
           if test -f doublecmd.dbg; then cp doublecmd.dbg "$target/"; fi
@@ -52,4 +56,5 @@ jobs:
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
+          if test "$SEED" = 3364; then export G_DEBUG=fatal-criticals; fi
           dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/lifecycle.py"
