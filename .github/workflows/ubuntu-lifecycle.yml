@@ -1,4 +1,4 @@
-name: Compare folder icons and shutdown on Ubuntu GTK2
+name: Compare folder icons on the same runner with identical panel and tree actions
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -10,9 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [master, themed, close, themed_close]
+        lane: [same, repeat, separate, split, no-watch]
     env:
-      VARIANT: ${{ matrix.variant }}
+      LANE: ${{ matrix.lane }}
+      SEED: ${{ strategy.job-index }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,35 +29,14 @@ jobs:
       - name: Prepare pinned application and toolkit
         run: |
           set -eu
-          cp .github/{lifecycle.py,regular.py,icons.lpr} "$RUNNER_TEMP/"
-          git fetch --no-tags --depth=1 origin 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc 00ccf6edb206fdb077dead439065d6edcf584a97 baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 edf8f33cb03f6417e759ac0951dea9e9640c1f67
-          case "$VARIANT" in
-            master) expected=8d0feb63c8fcd3415ad02dd6609033a21a0e41e4 ;;
-            themed) expected=d4d930a04ef780a548929c934a35b8fd5560be76 ;;
-            close) expected=c5b5bdafe9afbf6fc8ae1ba0e596f8cc898215ad ;;
-            themed_close) expected=12844146b7b7648619392a3e2093004cd5990752 ;;
-          esac
-          if [[ "$VARIANT" = *close ]]; then
-            git checkout --detach 00ccf6edb206fdb077dead439065d6edcf584a97
-          else
-            git checkout --detach 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
-          fi
-          if [[ "$VARIANT" = themed* ]]; then
-            git diff --binary baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 edf8f33cb03f6417e759ac0951dea9e9640c1f67 | git apply --index
-          else
-            python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p=Path(os.environ['RUNNER_TEMP'])/'icons.lpr'
-          s=p.read_text()
-          s=s[:s.index('procedure TestPanelIcons;')]+s[s.index('type\n  TSmoke'):]
-          p.write_text(s.replace('    TestTree;', "    DCDebug('CONTROL_OK');"))
-          PY
-          fi
-          echo "BUILD $VARIANT $(git write-tree)"
-          test "$(git write-tree)" = "$expected"
-          mkdir -p "$RUNNER_TEMP/programs/$VARIANT"
-          git archive "$expected" | tar -xf - -C "$RUNNER_TEMP/programs/$VARIANT"
+          git fetch --no-tags --depth=1 origin 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 edf8f33cb03f6417e759ac0951dea9e9640c1f67
+          git read-tree 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
+          git diff --binary baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 edf8f33cb03f6417e759ac0951dea9e9640c1f67 | git apply --cached
+          test "$(git write-tree)" = d4d930a04ef780a548929c934a35b8fd5560be76
+          mkdir -p "$RUNNER_TEMP/programs"/{master,icons}
+          git archive 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc | tar -xf - -C "$RUNNER_TEMP/programs/master"
+          git archive "$(git write-tree)" | tar -xf - -C "$RUNNER_TEMP/programs/icons"
+          git read-tree HEAD
       - name: Build release
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 update -qq
@@ -67,20 +47,16 @@ jobs:
           export PATH="$PWD/lcl-src:$PATH"
           fpc -iV
           lazbuild --version
-          ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
-          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
-          cp doublecmd "$RUNNER_TEMP/programs/$VARIANT/doublecmd"
-          cp "$RUNNER_TEMP/icons.lpr" src/doublecmd.lpr
-          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/test.log" || { tail -50 "$RUNNER_TEMP/test.log"; exit 1; }
-      - name: Check icon selection and shutdown 40 times
-        id: timer
+          for variant in master icons; do
+            cp .github/pair.lpr "$RUNNER_TEMP/programs/$variant/src/doublecmd.lpr"
+            (
+              cd "$RUNNER_TEMP/programs/$variant"
+              ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
+              lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
+            )
+          done
+      - name: Run 32 pairs in balanced order
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
-          dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/lifecycle.py"
-
-      - name: Close the regular release build 64 times
-        if: ${{ !cancelled() && (steps.timer.outcome == 'success' || steps.timer.outcome == 'failure') }}
-        run: |
-          export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory SEED=3330 GROUP=theme
-          dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/regular.py"
+          dbus-run-session -- xvfb-run -a python3 -u .github/paired.py
