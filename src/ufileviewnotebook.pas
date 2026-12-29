@@ -35,7 +35,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, ComCtrls, LMessages,
-  LCLType, Forms,
+  LCLType, Forms, ExtCtrls,
   uFileView, uFilePanelSelect, DCXmlConfig, VTEmuCtl, VTEmuPty;
 
 type
@@ -51,6 +51,10 @@ type
   { TFileViewPage }
 
   TFileViewPage = class(TTabSheet)
+  private
+    FCloseRetry: TTimer;
+    procedure RetryClose(Sender: TObject);
+    procedure CloseWhenReady(Data: PtrInt);
   private
     FLockState: TTabLockState;
     FLockPath: String;          //<en Path on which tab is locked
@@ -99,6 +103,7 @@ type
     constructor Create(TheOwner: TComponent); override;
     destructor Destroy; override;
 
+    procedure DeferClose;
     function IsActive: Boolean;
     procedure MakeActive;
     procedure UpdateTitle;
@@ -254,8 +259,38 @@ begin
   inherited Create(TheOwner);
 end;
 
+procedure TFileViewPage.DeferClose;
+begin
+  // Keep the request with this page, even if the user reorders the tabs.
+  if FCloseRetry = nil then
+  begin
+    FCloseRetry:= TTimer.Create(nil);
+    FCloseRetry.Interval:= 50;
+    FCloseRetry.OnTimer:= @RetryClose;
+  end;
+  FCloseRetry.Enabled:= True;
+end;
+
+procedure TFileViewPage.RetryClose(Sender: TObject);
+begin
+  if Assigned(FileView) and FileView.HasPendingTasks then Exit;
+  FCloseRetry.Enabled:= False;
+  Application.QueueAsyncCall(@CloseWhenReady, 0);
+end;
+
+procedure TFileViewPage.CloseWhenReady(Data: PtrInt);
+begin
+  if (FCloseRetry = nil) or (Parent = nil) or (Notebook.PageCount <= 1) then Exit;
+  if Assigned(FileView) and FileView.HasPendingTasks then
+    DeferClose
+  else
+    Notebook.RemovePage(PageIndex);
+end;
+
 destructor TFileViewPage.Destroy;
 begin
+  Application.RemoveAsyncCalls(Self);
+  FreeAndNil(FCloseRetry);
   // Terminal and PtyDevice may already be freed if their parent panel was
   // destroyed before us (the Notification override nils the references).
   if Assigned(FPtyDevice) then
@@ -408,6 +443,7 @@ var
 begin
   if ComponentCount > 0 then
   begin
+    FreeAndNil(FCloseRetry);
     aComponent := Components[0];
     self.RemoveComponent(aComponent);
     TFileView(aComponent).safeFree;
