@@ -12,13 +12,15 @@ cfg.mkdir()
 win = os.name == 'nt'
 if not win:
     names = ['DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS']
+    xdg = root / ('xdg-' + mode)
+    xdg.mkdir()
     paths = []
     for name in names:
         path = cfg / ('Moved ' + name)
         path.mkdir()
         paths.append(f'XDG_{name}_DIR="{path}"\n')
-    (cfg / 'user-dirs.dirs').write_text(''.join(paths))
-    os.environ['XDG_CONFIG_HOME'] = str(cfg)
+    (xdg / 'user-dirs.dirs').write_text(''.join(paths))
+    os.environ['XDG_CONFIG_HOME'] = str(xdg)
 exe = root / ('doublecmd.exe' if win else 'doublecmd')
 log = cfg / 'debug.log'
 run = subprocess.Popen([exe, '--no-splash', f'--config-dir={cfg}{os.sep}',
