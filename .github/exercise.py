@@ -12,9 +12,8 @@ def trial(n, build, show, mode, first):
     (cfg/'doublecmd.xml').write_text(
         '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
         f'<Icons><ShowMode>{show}</ShowMode><PanelFolderIconMode>{mode}</PanelFolderIconMode></Icons></doublecmd>')
-    folder=cfg if lane.startswith('profile') else sites/('left'+cfg.name)
+    folder=sites/('left'+cfg.name)
     folder.mkdir(exist_ok=True)
-    right=folder
     xdg=sites/('xdg'+cfg.name)
     xdg.mkdir()
     paths=[]
@@ -25,10 +24,10 @@ def trial(n, build, show, mode, first):
     (xdg/'user-dirs.dirs').write_text(''.join(paths))
     log=cfg/'debug.log'
     exe=root/'programs'/('master' if build=='master' else 'icons')/'doublecmd'
-    args=[] if lane=='default' else ['-L',folder,'-R',right]
+
     start=monotonic()
     try:
-        r=subprocess.run([exe,'--no-splash',f'--config-dir={cfg}/',f'--debug-log={log}',*args],
+        r=subprocess.run([exe,'--no-splash',f'--config-dir={cfg}/',f'--debug-log={log}'],
             cwd=exe.parent,env={**os.environ,'XDG_CONFIG_HOME':str(xdg),'CHECK_ICONS':str(int(build=='full'))},capture_output=True,timeout=14)
         code=r.returncode
         out=r.stdout+r.stderr
@@ -57,11 +56,12 @@ def trial(n, build, show, mode, first):
     item=dict(n=n,lane=lane,v=build,show=show,mode=mode,first=first,code=code,result=status,peak=peak,before=before,
               checks=checked,steps=checkpoints,err=err.exists(),elapsed=round(monotonic()-start,2),
               view_error='FileView is destroyed' in raw,critical=raw.count('GLib-GObject-CRITICAL'))
+    item["marks"]=re.findall(r"DC_MARK:([A-Z_]+)",out.decode(errors="replace"))
     print('PAIR '+json.dumps(item,separators=(',',':')))
     return status
 
 from itertools import permutations
-cases=list(permutations(['master','control','full']))*4
+cases=list(permutations(['master','control','full']))*3
 rng.shuffle(cases)
 counts=collections.Counter()
 for n,order in enumerate(cases,1):

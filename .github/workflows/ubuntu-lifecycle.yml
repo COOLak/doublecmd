@@ -1,4 +1,4 @@
-name: Repeat quick closes and isolate the folder icon tests on GTK2
+name: Record GTK2 startup and shutdown checkpoints with default folders
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [quick1, quick2, quick3, quick4, profile1, profile2, outside, default]
+        lane: [default1, default2, default3, default4]
     env:
       LANE: ${{ matrix.lane }}
-      SEED: 57${{ strategy.job-index }}
+      SEED: 84${{ strategy.job-index }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -47,9 +47,7 @@ jobs:
           export PATH="$PWD/lcl-src:$PATH"
           fpc -iV
           lazbuild --version
-          if [[ "$LANE" != quick* ]]; then
-            python3 .github/fixtures.py
-          fi
+          python3 .github/fixtures.py
           for variant in master icons; do
             (
               cd "$RUNNER_TEMP/programs/$variant"
@@ -57,12 +55,8 @@ jobs:
               lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
             )
           done
-      - name: Run quick closes or compare the original tests with a control
+      - name: Check startup, tree and panel icons, then close
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
-          if [[ "$LANE" = quick* ]]; then
-            dbus-run-session -- xvfb-run -a python3 -u .github/regular.py
-          else
-            dbus-run-session -- xvfb-run -a python3 -u .github/exercise.py
-          fi
+          dbus-run-session -- xvfb-run -a python3 -u .github/exercise.py
