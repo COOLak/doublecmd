@@ -35,8 +35,9 @@ except subprocess.TimeoutExpired:
     run.wait()
     raise
 data = log.read_text(errors='replace') if log.exists() else ''
+print('Return code',run.returncode)
 print(data[-3500:])
-assert 'PANEL_OK' in data
+assert 'PANELS_IDLE' in data and 'PANEL_OK' in data
 assert 'TREE_PANEL ' + mode in data
 assert run.returncode == 0 and 'TREE_OK' in data
 assert not (cfg / 'doublecmd.err').exists()

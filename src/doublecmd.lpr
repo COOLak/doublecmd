@@ -83,7 +83,7 @@ uses
   uGlobsPaths,
   uGlobs,
   fHackForm,
-  fMain, Graphics, uDisplayFile, uFileSystemFileSource,
+  fMain, ExtCtrls, Graphics, uDisplayFile, uFileSystemFileSource,
   uAccentsUtils,
   dmHigh, dmHelpManager, dmCommonData,
   uShowMsg,
@@ -198,7 +198,7 @@ var
   Mode: TFolderIconMode;
   Folder: TUserFolder;
   Path: String;
-  Count, I, Idle: Integer;
+  Count: Integer;
 begin
   for Folder in TUserFolder do
   begin
@@ -226,22 +226,37 @@ begin
     if (Mode = timFluent) and (Count <> 8) then Halt(25);
   end;
   DCDebug('TREE_OK');
-  Idle:= 0;
-  for I:= 1 to 1000 do
-  begin
-    Application.ProcessMessages;
-    if frmMain.LeftTabs.View[0].isLoadProcessing or
-       frmMain.RightTabs.View[0].isLoadProcessing then
-      Idle:= 0
-    else
-      Inc(Idle);
-    if Idle >= 100 then Break;
-    Sleep(10);
-  end;
-  if Idle < 100 then Halt(26);
-  DCDebug('PANELS_IDLE');
-  frmMain.Close;
 end;
+
+type
+  TSmoke = class(TTimer)
+    Stage, Busy: Integer;
+    procedure Tick(Sender: TObject);
+  end;
+
+procedure TSmoke.Tick(Sender: TObject);
+begin
+  Enabled:= False;
+  if frmMain.LeftTabs.View[0].isLoadProcessing or frmMain.RightTabs.View[0].isLoadProcessing then
+  begin
+    Inc(Busy);
+    if Busy > 50 then Halt(55);
+    Enabled:= True;
+    Exit;
+  end;
+  if Stage=0 then
+  begin
+    Inc(Stage);
+    DCDebug('PANELS_IDLE');
+    TestTree;
+    Enabled:= True;
+  end
+  else
+    frmMain.Close;
+end;
+
+var
+  Smoke: TSmoke;
 
 begin
   // Initialize again
@@ -370,7 +385,11 @@ begin
       frmMain.Show;
       Application.ProcessMessages;
       {$ENDIF}
-      TestTree;
+      Smoke:= TSmoke.Create(frmMain);
+      Smoke.Enabled:= False;
+      Smoke.OnTimer:= @Smoke.Tick;
+      Smoke.Interval:= 1000;
+      Smoke.Enabled:= True;
       Application.Run;
 
       if not UniqueInstance.isAnotherDCRunningWhileIamTerminating then
