@@ -1,4 +1,4 @@
-name: Ubuntu panel lifecycle
+name: Ubuntu panel lifecycle repeats
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -11,14 +11,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [master, icons, close, both, lcl, all, watcher]
+        variant: [master, original, icons, close, both, watcher]
     env:
       VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 10
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: fpc/Lazarus
@@ -29,6 +29,9 @@ jobs:
         run: |
           set -eu
           base=9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
+          if [ "$VARIANT" = original ]; then
+            base=baa8568332a91600cd8e49eb7b8a2e7b3dbf6754
+          fi
           cp .github/lifecycle.py .github/lifecycle-lcl.patch "$RUNNER_TEMP/"
           git checkout --detach "$base"
           apply_pr() {
@@ -60,7 +63,7 @@ jobs:
           lazbuild --version
           ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
           lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
-      - name: Start and close 48 independent instances
+      - name: Repeat 64 launches with system file icons
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory

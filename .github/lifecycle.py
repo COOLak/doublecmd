@@ -32,6 +32,7 @@ def trial(n, same, tree, delay, mode, show):
         app = subprocess.Popen([str(Path.cwd()/'doublecmd'),'--no-splash',f'--config-dir={cfg}/',
             f'--debug-log={log}',f'--servername=Life{n}', '-L',left,'-R',right],
             env={**os.environ,'XDG_CONFIG_HOME':str(root)},stdout=dest,stderr=subprocess.STDOUT)
+    caption = 'none'
     found = False
     request = False
     timeout = False
@@ -42,6 +43,7 @@ def trial(n, same, tree, delay, mode, show):
             for line in rows:
                 fields = line.split(None,4)
                 if len(fields)==5 and fields[2] in (str(app.pid),'0','-1') and 'Double Commander' in fields[4] and 'Error' not in fields[4]:
+                    caption='versioned' if 'Double Commander 1.' in fields[4] else 'other'
                     window=fields[0]
                     break
             if window: break
@@ -69,15 +71,18 @@ def trial(n, same, tree, delay, mode, show):
         peak=max(peak,active)
     ok = app.returncode==0 and request and 'Shutting down PixmapManager' in raw and not (cfg/'doublecmd.err').exists()
     status = 'av' if av else 'timeout' if timeout else 'pass' if ok else 'other'
-    row=dict(v=variant,n=n,same=same,tree=tree,delay=delay,mode=mode,show=show,window=found,close=request,
+    traces = {}
+    for k,data in [('log',read(log)), ('stderr',read(out)), ('err',read(cfg/'doublecmd.err'))]:
+        traces[k] = re.findall(r'(?i)EAccessViolation|Access violation|segmentation fault|EThreadError|Thread error|ExceptionOccurred|FileView is destroyed while loading file list|Destroying main form|Main form destroyed|FileSystemWatcher thread (?:starting|finished)|frmMain.frmMainShow|Shutting down PixmapManager', data)[:40]
+    row=dict(v=variant,caption=caption,shown='frmMain.frmMainShow' in raw,n=n,same=same,tree=tree,delay=delay,mode=mode,show=show,window=found,close=request,
              code=app.returncode,result=status,peak=peak,main_end='Main form destroyed' in raw,
              elapsed=round(time.monotonic()-start,2),timed_out=timeout)
     print('RESULT '+json.dumps(row, separators=(',',':')))
     if status!='pass':
-        print('EVENTS',n,[m.group(0) for m in re.finditer(r'FileSystemWatcher thread (?:starting|finished)|EAccessViolation|Access violation|EThreadError|Main form destroyed|Destroying main form|Shutting down PixmapManager|frmMain.frmMainShow|Fatal Error|ExceptionOccurred|Segmentation fault',read(log))][:32])
+        print('TRACE',n,json.dumps(traces,separators=(',',':')))
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0,1,2],[1,3]))
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0,2],[3]))*4
 random.Random(3330).shuffle(cases)
 counts=collections.Counter()
 try:
