@@ -305,6 +305,8 @@ type
     FSortingProperties: TFilePropertiesTypes;
 
     procedure EnableWatcher(Enable: Boolean);
+    procedure StartWatching;
+    procedure StopWatching;
     {en
        Initializes parts of the view common to all creation methods.
     }
@@ -3872,10 +3874,30 @@ begin
   RequestedActiveFile := '';
 end;
 
+procedure TFileView.StartWatching;
+begin
+  EnableWatcher(True);
+end;
+
+procedure TFileView.StopWatching;
+begin
+  EnableWatcher(False);
+end;
+
 procedure TFileView.EnableWatcher(Enable: Boolean);
 var
   WatchFilter: TFSWatchFilter;
 begin
+  // Both panels share a watcher. Serialize registration and removal with
+  // view destruction, including the transition to the last observer.
+  if not TMTCoordinator.isMainThread then
+  begin
+    if Enable then
+      TThread.Synchronize(nil, @StartWatching)
+    else
+      TThread.Synchronize(nil, @StopWatching);
+    Exit;
+  end;
   if Enable then
   begin
     if ([fvfDelayLoadingFiles, fvfDontWatch] * Flags = []) and
@@ -3907,7 +3929,7 @@ begin
       end;
     end;
   end
-  else
+  else if WatcherActive then
   begin
     FileSource.GetWatcher.removeWatch(FWatchPath, @WatcherEvent);
     FWatchPath := EmptyStr;
