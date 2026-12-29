@@ -46,6 +46,8 @@ function TSlowList.AddObject(const S: String; AObject: TObject): Integer;
 begin
   Sleep(2);
   Result := inherited AddObject(S,AObject);
+  if Count = 100 then
+    Application.QueueAsyncCall(@Pulse, 0);
 end;
 
 procedure TSlowList.Pulse(Data: PtrInt);
@@ -58,7 +60,6 @@ begin
   if not Active then Exit;
   if Pulses = 0 then First := Tick - Started;
   Inc(Pulses);
-  Application.QueueAsyncCall(@Pulse, 0);
 end;
 
 procedure TSlowList.Measure;
@@ -77,6 +78,8 @@ begin
     Active := True;
     Application.QueueAsyncCall(@Pulse, 0);
     Started := GetTickCount64;
+    WriteLn('Slow scan started');
+    Flush(Output);
     LastPulse := Started;
     TCustomShellTreeView.GetFilesInDir(Dir, '*', [otFolders], Self);
     Active := False;
