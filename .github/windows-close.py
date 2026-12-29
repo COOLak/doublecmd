@@ -33,6 +33,7 @@ def close_trial(index, same, tree, delay):
     closed = False
     timeout = False
     windows = []
+    classes = set()
 
     @callback
     def collect(hwnd, unused):
@@ -41,7 +42,13 @@ def close_trial(index, same, tree, delay):
         if pid.value == app.pid and user.IsWindowVisible(HWND(hwnd)):
             name = create_unicode_buffer(300)
             user.GetClassNameW(HWND(hwnd), name, len(name))
-            if name.value.lower() == "tfrmmain":
+            title = create_unicode_buffer(512)
+            user.GetWindowTextW(HWND(hwnd), title, len(title))
+            classes.add(name.value)
+            if ("double commander" in title.value.lower()
+                    and "error" not in title.value.lower()
+                    and name.value not in ("#32770", "TApplication")
+                    and user.GetWindow(HWND(hwnd), 4) == 0):
                 windows.append(hwnd)
         return True
 
@@ -68,6 +75,7 @@ def close_trial(index, same, tree, delay):
     if err.exists() or "access violation" in text.lower():
         return "exception"
     if not closed:
+        print("Classes", sorted(classes), "Shown", "frmMain.frmMainShow" in text, "Exit", app.returncode)
         return "missing-window"
     if timeout:
         return "timeout"
