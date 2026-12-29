@@ -1078,8 +1078,6 @@ type
 
   TShellTreeView = class(ShellCtrls.TShellTreeView)
   private
-    FFolderPaths: array of String;
-    procedure UpdateFolderIcons;
     function FolderImageIndex(Node: TTreeNode): Integer;
   protected
     function CanExpand(Node: TTreeNode): Boolean; override;
@@ -1108,91 +1106,11 @@ end;
 
 { TShellTreeView }
 
-procedure TShellTreeView.UpdateFolderIcons;
-const
-  IconNames: array[TUserFolder] of String = ('desktop', 'documents', 'downloads',
-    'music', 'pictures', 'videos');
-var
-  Folder: TUserFolder;
-  Home: String;
-  Bitmap: TBitmap;
-
-  procedure AddFolder(const APath, AIcon: String);
-  var
-    Icon: TBitmap;
-    Index: Integer;
-    Source: TfromWhatBitmapWasLoaded;
-  begin
-    if APath = EmptyStr then Exit;
-    if gIconsExclude and IsInPathList(gIconsExcludeDirs, APath) then Exit;
-
-    if gTreeIconMode = timSystem then
-      Icon:= PixMapManager.GetNativeFolderIcon(APath, Images.Width)
-    else
-    begin
-      Icon:= PixMapManager.LoadBitmapEnhanced(gpPixmapPath + 'places' + PathDelim +
-        AIcon + '.png', Images.Width, True, Color, @Source);
-      if Source <> fwbwlGraphicFile then FreeAndNil(Icon);
-    end;
-    if Icon = nil then Exit;
-    try
-      Index:= Images.Add(Icon, nil);
-      if Index < 1 then Exit;
-      SetLength(FFolderPaths, Index + 1);
-      FFolderPaths[Index]:= ExcludeTrailingPathDelimiter(APath);
-    finally
-      Icon.Free;
-    end;
-  end;
-
-begin
-  Images.BeginUpdate;
-  try
-    Images.Clear;
-    FFolderPaths:= nil;
-    Bitmap:= PixMapManager.GetFolderIcon(gIconsSize, Color);
-    try
-      Images.Add(Bitmap, nil);
-    finally
-      Bitmap.Free;
-    end;
-    if (gTreeIconMode = timStandard) or (gShowIcons = sim_none) or (Images.Count = 0) then Exit;
-
-    Home:= GetHomeDir;
-    AddFolder(Home, 'home');
-    for Folder in TUserFolder do
-      AddFolder(GetUserFolderPath(Folder), IconNames[Folder]);
-    {$IFDEF DARWIN}
-    AddFolder('/Applications', 'applications');
-    AddFolder('/Applications/Utilities', 'utilities');
-    AddFolder('/Library', 'library');
-    AddFolder('/System', 'system');
-    AddFolder('/Users', 'users');
-    AddFolder('/Volumes', 'volumes');
-    AddFolder('/Users/Shared', 'shared');
-    if Home <> EmptyStr then
-    begin
-      Home:= IncludeTrailingPathDelimiter(Home);
-      AddFolder(Home + 'Applications', 'applications');
-      AddFolder(Home + 'Library', 'library');
-      AddFolder(Home + 'Public', 'shared');
-    end;
-    {$ENDIF}
-  finally
-    Images.EndUpdate;
-  end;
-end;
-
 function TShellTreeView.FolderImageIndex(Node: TTreeNode): Integer;
-var
-  I: Integer;
-  FileName: String;
 begin
   Result:= 0;
-  if (Length(FFolderPaths) = 0) or not (Node is TShellTreeNode) then Exit;
-  FileName:= TShellTreeNode(Node).FullFilename;
-  for I:= 1 to High(FFolderPaths) do
-    if mbCompareFileNames(FileName, FFolderPaths[I]) then Exit(I);
+  if (Images.Count > 1) and (Node is TShellTreeNode) then
+    Result:= TKnownFolderIcons(Images).FolderIndex(TShellTreeNode(Node).FullFilename);
 end;
 
 function TShellTreeView.CanExpand(Node: TTreeNode): Boolean;
@@ -5325,9 +5243,7 @@ begin
       PopulateWithBaseFiles;
       CustomSort(@ShellTreeViewSort);
 
-      Images := TImageList.Create(Self);
-      Images.Width := gIconsSize;
-      Images.Height := gIconsSize;
+      Images := TKnownFolderIcons.Create(ShellTreeView);
 
       OnKeyDown := @ShellTreeViewKeyDown;
       OnMouseUp := @ShellTreeViewMouseUp;
@@ -5348,7 +5264,7 @@ begin
       ShellTreeView.SelectionColor := CursorColor;
     end;
     FontOptionsToFont(gFonts[dcfMain], ShellTreeView.Font);
-    TShellTreeView(ShellTreeView).UpdateFolderIcons;
+    TKnownFolderIcons(ShellTreeView.Images).LoadIcons(gTreeIconMode, ShellTreeView.Color);
   end;
 end;
 
@@ -6923,6 +6839,8 @@ begin
         pbxRightDrive.AnchorSide[akTop].Side    := asrBottom;
       end;
     end;
+
+    PixMapManager.UpdatePanelFolderIcons(gColors.FilePanel^.BackColor);
 
     // Separate tree
     UpdateShellTreeView;
