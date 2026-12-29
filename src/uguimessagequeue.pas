@@ -236,7 +236,7 @@ begin
     while not GuiMessageQueue.FFinished do
       CheckSynchronize(100);
 {$ENDIF}
-  GuiMessageQueue.WaitFor;
+  WriteLn(StdErr, 'WAIT_QUEUE'); Flush(StdErr); GuiMessageQueue.WaitFor; WriteLn(StdErr, 'WAIT_QUEUE_DONE'); Flush(StdErr);
   FreeAndNil(GuiMessageQueue);
 end;
 

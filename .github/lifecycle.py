@@ -70,11 +70,12 @@ def trial(variant, n, same, tree, delay, mode, show):
             print('TIMEOUT', n, found, request)
             try:
                 trace = subprocess.run(['sudo','-n','gdb','-nx','-q','-batch','-ex','set print frame-arguments none',
-                    '-ex','set print address off','-ex','thread apply all bt 18','-p',str(app.pid)],
+                    '-ex','set print address off','-ex','thread apply all bt 96','-p',str(app.pid)],
                     capture_output=True, text=True, errors='replace', timeout=30)
                 for line in trace.stdout.splitlines():
                     if line.startswith(('Thread ', '#')):
-                        print('WAIT', line.split(' (')[0][:110])
+                        if '???' not in line:
+                            print('WAIT', line.split(' (')[0][:110], line.split('/')[-1][:60] if ' at ' in line else '')
                 print('STACK',trace.returncode)
             except subprocess.TimeoutExpired:
                 print('Stack collection timed out')
@@ -102,6 +103,7 @@ def trial(variant, n, same, tree, delay, mode, show):
     print('RESULT '+json.dumps(row, separators=(',',':')))
     if status!='pass':
         print('TRACE',variant,n,json.dumps(traces,separators=(',',':')))
+        print('MARKS',re.findall('WAIT_[A-Z_]+',read(out)))
         for text in (read(cfg/'doublecmd.err'),read(out),read(log)):
             for line in text.splitlines()[-50:]:
                 if re.search(r'(?i)line [0-9]+ of |assertion|aborted|invalid pointer|critical|error:|fatal|thread error|main form|watcher|exception|shutdown|closed|destroy|free\(|malloc|corrupt|failure|failed',line):
@@ -109,7 +111,7 @@ def trial(variant, n, same, tree, delay, mode, show):
                     print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*12
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()

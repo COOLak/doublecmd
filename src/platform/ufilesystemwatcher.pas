@@ -289,7 +289,7 @@ begin
   begin
     DCDebug('Waiting for FileSystemWatcher thread');
     FileSystemWatcher.Terminate;
-    FileSystemWatcher.WaitFor;
+    WriteLn(StdErr, 'WAIT_WATCHER'); Flush(StdErr); FileSystemWatcher.WaitFor; WriteLn(StdErr, 'WAIT_WATCHER_DONE'); Flush(StdErr);
     FreeAndNil(FileSystemWatcher);
   end;
 end;

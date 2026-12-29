@@ -186,7 +186,7 @@ begin
     while not AThread.Finished do
       CheckSynchronize(100);
 {$ENDIF}
-  AThread.WaitFor;
+  WriteLn(StdErr, 'WAIT_VIEW'); Flush(StdErr); AThread.WaitFor; WriteLn(StdErr, 'WAIT_VIEW_DONE'); Flush(StdErr);
   AThread.Free;
   AThread := nil;
 end;

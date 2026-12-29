@@ -1,7 +1,7 @@
 name: Repeat GTK2 file view shutdown with the release build
 on:
   push:
-    branches: [ci/gtk-schema]
+    branches: [ci/gtk-stack]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [3348, 3350, 3352, 3354]
+        seed: [3344, 3346, 3356, 3358]
         group: [shutdown]
     env:
       GROUP: ${{ matrix.group }}
