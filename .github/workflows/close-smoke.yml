@@ -1,7 +1,7 @@
 name: Close busy file views
 on:
   push:
-    branches: [ci/close-order]
+    branches: [ci/close-recheck]
 permissions:
   contents: read
 jobs:

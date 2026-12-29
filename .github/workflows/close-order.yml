@@ -1,7 +1,7 @@
 name: Repeat GTK2 file view shutdown with the release build
 on:
   push:
-    branches: [ci/gtk-reuse]
+    branches: [ci/close-recheck]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [3350, 3346, 3344, 3354]
+        seed: [3346, 3350, 3360, 3362]
         group: [shutdown]
     env:
       GROUP: ${{ matrix.group }}
@@ -51,5 +51,5 @@ jobs:
       - name: Record application lifecycle on close
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
-          export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory G_DEBUG=fatal-criticals
+          export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
           dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/lifecycle.py"

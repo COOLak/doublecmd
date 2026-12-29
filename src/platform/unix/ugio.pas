@@ -112,7 +112,6 @@ var
 begin
   Result:= EmptyStr;
   if not HasGio then Exit;
-  // GIO owns the default source. Only the lookup returns a new reference.
   SchemaSource:= g_settings_schema_source_get_default();
   if Assigned(SchemaSource) then
   begin
@@ -130,8 +129,9 @@ begin
         end;
         g_object_unref(Settings);
       end;
-      g_settings_schema_unref(SettingsSchema);
+      g_object_unref(PGObject(SettingsSchema));
     end;
+    g_object_unref(PGObject(SchemaSource));
   end;
 end;
 
@@ -292,7 +292,6 @@ begin
     Assert(@g_settings_get_string <> nil, 'g_settings_get_string');
     Assert(@g_settings_schema_source_get_default <> nil, 'g_settings_schema_source_get_default');
     Assert(@g_settings_schema_source_lookup <> nil, 'g_settings_schema_source_lookup');
-    Assert(@g_settings_schema_unref <> nil, 'g_settings_schema_unref');
     Assert(@g_content_type_guess <> nil, 'g_content_type_guess');
   except
     on E: Exception do

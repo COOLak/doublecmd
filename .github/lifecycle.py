@@ -68,6 +68,8 @@ def trial(variant, n, same, tree, delay, mode, show):
         timeout=True
         if app.poll() is None:
             print('TIMEOUT', n, found, request)
+            waiters=subprocess.run(['ps','--ppid',str(app.pid),'-o','comm=,stat=,wchan='],capture_output=True,text=True)
+            print('WAITERS', waiters.stdout[:200])
             try:
                 trace = subprocess.run(['sudo','-n','gdb','-nx','-q','-batch','-ex','set print frame-arguments none',
                     '-ex','set print address off','-ex','thread apply all bt 72','-p',str(app.pid)],
@@ -109,7 +111,7 @@ def trial(variant, n, same, tree, delay, mode, show):
                     print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*10
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()

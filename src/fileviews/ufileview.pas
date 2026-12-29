@@ -753,12 +753,16 @@ end;
 
 procedure TFileView.endLoadProcess;
 begin
-  self.onLoadProcessFinished;
-  FLoadProcessLock.Acquire;
   try
-    FLoadProcessState:= lpsNotLoading;
+    // This callback stops an LCL timer and resets the view cursor.
+    TThread.Synchronize(nil, @self.onLoadProcessFinished);
   finally
-    FLoadProcessLock.Release;
+    FLoadProcessLock.Acquire;
+    try
+      FLoadProcessState:= lpsNotLoading;
+    finally
+      FLoadProcessLock.Release;
+    end;
   end;
 end;
 

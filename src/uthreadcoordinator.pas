@@ -406,7 +406,12 @@ procedure TBGManager.background(const task: TBGTask);
   procedure run;
   begin
     if needNewThread then
-      task.thread.Start
+    begin
+      // The task leaves the manager before Execute returns. The thread
+      // must release itself after that point.
+      task.thread.FreeOnTerminate:= True;
+      task.thread.Start;
+    end
     else
       TBGThread(task.thread).Execute;
   end;
