@@ -38,6 +38,8 @@ type
     cbIconsOnButtons: TCheckBox;
     lblTreeIcons: TLabel;
     cmbTreeIcons: TComboBox;
+    lblPanelFolderIcons: TLabel;
+    cmbPanelFolderIcons: TComboBox;
     cbIconsShowOverlay: TCheckBox;
     cbIconsExclude: TCheckBox;
     cbIconsInMenusSize: TComboBox;
@@ -119,6 +121,7 @@ begin
   cbIconsShowOverlay.Enabled := not rbIconsShowNone.Checked;
   chkShowHiddenDimmed.Enabled := not rbIconsShowNone.Checked;
   cmbTreeIcons.Enabled := not rbIconsShowNone.Checked;
+  cmbPanelFolderIcons.Enabled := not rbIconsShowNone.Checked;
   gbDisableSpecialIcons.Enabled := not rbIconsShowNone.Checked;
 end;
 
@@ -155,6 +158,8 @@ begin
   cmbTreeIcons.Items.Add(rsTreeIconsStandard);
   cmbTreeIcons.Items.Add(rsTreeIconsSystem);
   cmbTreeIcons.Items.Add(rsTreeIconsFluent);
+  cmbPanelFolderIcons.Items.Assign(cmbTreeIcons.Items);
+  cmbPanelFolderIcons.Items[0] := rsPanelFolderIconsDefault;
   // Qt bindings support only 16px icons for menu items
 {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   cbIconsInMenusSize.Visible:= False;
@@ -201,6 +206,7 @@ begin
   cbDiskIconsSizeChange(nil);
   cbIconsOnButtons.Checked := Application.ShowButtonGlyphs = sbgAlways;
   cmbTreeIcons.ItemIndex := Ord(gTreeIconMode);
+  cmbPanelFolderIcons.ItemIndex := Ord(gPanelFolderIconMode);
 end;
 
 function TfrmOptionsIcons.Save: TOptionsEditorSaveFlags;
@@ -256,7 +262,9 @@ begin
   gIconsInMenus := cbIconsInMenus.Checked;
   gShowHiddenDimmed := chkShowHiddenDimmed.Checked;
   if cmbTreeIcons.ItemIndex >= 0 then
-    gTreeIconMode := TTreeIconMode(cmbTreeIcons.ItemIndex);
+    gTreeIconMode := TFolderIconMode(cmbTreeIcons.ItemIndex);
+  if cmbPanelFolderIcons.ItemIndex >= 0 then
+    gPanelFolderIconMode := TFolderIconMode(cmbPanelFolderIcons.ItemIndex);
 
   if cbIconsOnButtons.Checked then
   begin

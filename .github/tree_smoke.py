@@ -8,7 +8,7 @@ cfg = root / ('tree-test-' + mode)
 cfg.mkdir()
 (cfg / 'doublecmd.xml').write_text(
     '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
-    f'<Icons><ShowMode>{mode}</ShowMode></Icons></doublecmd>')
+    f'<Icons><ShowMode>{mode}</ShowMode><PanelFolderIconMode>2</PanelFolderIconMode></Icons></doublecmd>')
 win = os.name == 'nt'
 if not win:
     names = ['DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS']
@@ -36,6 +36,9 @@ except subprocess.TimeoutExpired:
     raise
 data = log.read_text(errors='replace') if log.exists() else ''
 print(data[-3500:])
+assert 'PANEL_OK' in data
 assert 'TREE_PANEL ' + mode in data
 assert run.returncode == 0 and 'TREE_OK' in data
 assert not (cfg / 'doublecmd.err').exists()
+assert 'Shutting down PixmapManager' in data
+assert 'Access violation' not in data and 'EAccessViolation' not in data

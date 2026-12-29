@@ -79,7 +79,7 @@ type
   TTabsPosition = (tbpos_top, tbpos_bottom);
   { Show icons mode }
   TShowIconsMode = (sim_none, sim_standart, sim_all, sim_all_and_exe);
-  TTreeIconMode = (timStandard, timSystem, timFluent);
+  TFolderIconMode = (timStandard, timSystem, timFluent);
   { Custom icons mode }
   TCustomIconsMode = set of (cimDrive, cimFolder, cimArchive);
   TScrollMode = (smLineByLineCursor, smLineByLine, smPageByPage);
@@ -508,7 +508,7 @@ var
   gIconsInMenusSize,
   gIconsInMenusSizeNew: Integer;
   gShowHiddenDimmed: Boolean;
-  gTreeIconMode: TTreeIconMode;
+  gTreeIconMode, gPanelFolderIconMode: TFolderIconMode;
   gIconTheme: String;
 
   { Keys page }
@@ -2265,6 +2265,7 @@ begin
   gIconsInMenusSizeNew := gIconsInMenusSize;
   gShowHiddenDimmed := False;
   gTreeIconMode := timStandard;
+  gPanelFolderIconMode := timStandard;
   gIconTheme := DC_THEME_NAME;
 
   { Ignore list page }
@@ -2742,11 +2743,19 @@ procedure LoadXmlConfig;
         Exclude(Options, Option);
     end;
   end;
+  function ReadFolderIconMode(Value: Integer): TFolderIconMode;
+  begin
+    if (Value >= Ord(Low(TFolderIconMode))) and (Value <= Ord(High(TFolderIconMode))) then
+      Result:= TFolderIconMode(Value)
+    else
+      Result:= timStandard;
+  end;
+
 var
   ATemp: UInt32;
   DecimalSeparator: String;
   Root, Node, SubNode: TXmlNode;
-  LoadedConfigVersion, iIndexContextMode, TreeMode: Integer;
+  LoadedConfigVersion, iIndexContextMode: Integer;
   oldQuickSearch: Boolean = True;
   oldQuickFilter: Boolean = False;
   oldQuickSearchMode: TShiftState = [ssCtrl, ssAlt];
@@ -3334,11 +3343,8 @@ begin
     begin
       gIconTheme := GetValue(Node, 'Theme', gIconTheme);
       gShowHiddenDimmed := GetValue(Node, 'ShowHiddenDimmed', gShowHiddenDimmed);
-      TreeMode := GetValue(Node, 'TreeIconMode', Ord(timStandard));
-      if (TreeMode >= Ord(Low(TTreeIconMode))) and (TreeMode <= Ord(High(TTreeIconMode))) then
-        gTreeIconMode := TTreeIconMode(TreeMode)
-      else
-        gTreeIconMode := timStandard;
+      gTreeIconMode := ReadFolderIconMode(GetValue(Node, 'TreeIconMode', Ord(timStandard)));
+      gPanelFolderIconMode := ReadFolderIconMode(GetValue(Node, 'PanelFolderIconMode', Ord(timStandard)));
       gShowIcons := TShowIconsMode(GetValue(Node, 'ShowMode', Integer(gShowIcons)));
       gIconOverlays := GetValue(Node, 'ShowOverlays', gIconOverlays);
       gIconsSize := GetValue(Node, 'Size', gIconsSize);
@@ -3966,6 +3972,7 @@ begin
     SetValue(Node, 'Theme', gIconTheme);
     SetValue(Node, 'ShowHiddenDimmed', gShowHiddenDimmed);
     SetValue(Node, 'TreeIconMode', Ord(gTreeIconMode));
+    SetValue(Node, 'PanelFolderIconMode', Ord(gPanelFolderIconMode));
     SetValue(Node, 'ShowMode', Integer(gShowIconsNew));
     SetValue(Node, 'ShowOverlays', gIconOverlays);
     SetValue(Node, 'Size', gIconsSizeNew);
