@@ -96,7 +96,7 @@ def trial(variant, n, same, tree, delay, mode, show):
                     print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*6
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()

@@ -123,6 +123,8 @@ type
 
   TFileView = class(TCustomControl)
   private
+    FFreeRetry: TTimer;
+    procedure RetryFree(Sender: TObject);
     procedure doSafeFree(Data: PtrInt);
   protected
     FLoadProcessState: TFileViewLoadProcessState;
@@ -457,6 +459,7 @@ type
     procedure CloneTo(AFileView: TFileView); virtual;
 
     function isLoadProcessing: Boolean; inline;
+    function HasPendingTasks: Boolean;
     function isCreateWorkerWorking: Boolean; inline;
 
     function AddHistory(aFileSource: IFileSource; aPath: String): Boolean;
@@ -701,6 +704,12 @@ begin
   Result:= FLoadProcessState <> lpsNotLoading;
 end;
 
+function TFileView.HasPendingTasks: Boolean;
+begin
+  // A task can still have a synchronized completion callback after endLoadProcess.
+  Result:= isLoadProcessing or BGManager.HasTasksFor(Self);
+end;
+
 function TFileView.isCreateWorkerWorking: Boolean;
 begin
   Result := GetCurrentWorkType = fvwtCreate;
@@ -796,10 +805,13 @@ procedure TFileView.callChooseFileFromNewThread(const objParam: TObject);
 var
   param: TChooseFileParam absolute objParam;
 begin
-  self.ChooseFile(param.AFile, param.FolderMode);
-  if param.isNewLoading then
-    self.endLoadProcess;
-  param.AFile.Free;
+  try
+    self.ChooseFile(param.AFile, param.FolderMode);
+  finally
+    param.AFile.Free;
+    if param.isNewLoading then
+      self.endLoadProcess;
+  end;
 end;
 
 type
@@ -840,9 +852,12 @@ procedure TFileView.callAddFileSourceFromNewThread(const objParam: TObject);
 var
   param: TAddFileSourceParam absolute objParam;
 begin
-  self.AddFileSource(param.aFileSource, param.aPath);
-  if param.isNewLoading then
-    self.endLoadProcess;
+  try
+    self.AddFileSource(param.aFileSource, param.aPath);
+  finally
+    if param.isNewLoading then
+      self.endLoadProcess;
+  end;
 end;
 
 type
@@ -882,9 +897,12 @@ procedure TFileView.callSetCurrentPathFromNewThread(const objParam: TObject);
 var
   param: TSetCurrentPathParam absolute objParam;
 begin
-  self.SetCurrentPath(param.NewPath);
-  if param.isNewLoading then
-    self.endLoadProcess;
+  try
+    self.SetCurrentPath(param.NewPath);
+  finally
+    if param.isNewLoading then
+      self.endLoadProcess;
+  end;
 end;
 
 procedure TFileView.SetCurrentPathCallback(const objParam: TObject);
@@ -928,9 +946,12 @@ procedure TFileView.callSetURIFromNewThread(const objParam: TObject);
 var
   param: TSetURIParam absolute objParam;
 begin
-  self.SetURI(param.uri);
-  if param.isNewLoading then
-    self.endLoadProcess;
+  try
+    self.SetURI(param.uri);
+  finally
+    if param.isNewLoading then
+      self.endLoadProcess;
+  end;
 end;
 
 type
@@ -968,9 +989,12 @@ procedure TFileView.callGoToHistoryIndexFromNewThread(const objParam: TObject);
 var
   param: TGoToHistoryIndexParam absolute objParam;
 begin
-  self.GoToHistoryIndex(param.aFileSourceIndex, param.aPathIndex);
-  if param.isNewLoading then
-    self.endLoadProcess;
+  try
+    self.GoToHistoryIndex(param.aFileSourceIndex, param.aPathIndex);
+  finally
+    if param.isNewLoading then
+      self.endLoadProcess;
+  end;
 end;
 
 procedure TFileView.doUpdateViewInMainThread;
@@ -1132,17 +1156,28 @@ begin
   Application.QueueAsyncCall(@self.doSafeFree, 0);
 end;
 
+procedure TFileView.RetryFree(Sender: TObject);
+begin
+  if HasPendingTasks then Exit;
+  FFreeRetry.Enabled:= False;
+  safeFree;
+end;
+
 procedure TFileView.doSafeFree(Data: PtrInt);
 begin
-  // since FileView already supports fully non-blocking loading, other threads
-  // may access it at this time.
-  // consequently, the validity of the FileView must be maintained, it cannot be
-  // arbitrarily destroyed — which necessitates the addition of a retry mechanism.
-  if self.isLoadProcessing then begin
-    Application.QueueAsyncCall(@self.doSafeFree, 0);
-    Sleep(50);
-  end else
-    self.Free;
+  if not HasPendingTasks then
+  begin
+    Free;
+    Exit;
+  end;
+  // Do not sleep or continuously enqueue calls on the UI thread.
+  if FFreeRetry = nil then
+  begin
+    FFreeRetry:= TTimer.Create(Self);
+    FFreeRetry.Interval:= 50;
+    FFreeRetry.OnTimer:= @RetryFree;
+  end;
+  FFreeRetry.Enabled:= True;
 end;
 
 function TFileView.Clone(NewParent: TWinControl): TFileView;

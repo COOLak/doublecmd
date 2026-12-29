@@ -743,6 +743,8 @@ type
     btnTermLinkLeft, btnTermDirLeft: TSpeedButton;
     btnTermLinkRight, btnTermDirRight: TSpeedButton;
     FTerminalSyncTimer: TTimer;
+    FCloseRetry: TTimer;
+    FClosing: Boolean;
     FLastTermCwdLeft: String;
     FLastTermCwdRight: String;
     FLeftTermNeedInit: Boolean;
@@ -805,7 +807,8 @@ type
     procedure HideTrayIconDelayed(Data: PtrInt);
 
     procedure PopupDragDropMenu(var DropParams: TDropParams);
-    procedure CloseNotebook(ANotebook: TFileViewNotebook);
+    function FileViewsBusy: Boolean;
+    procedure RetryClose(Sender: TObject);
 
     procedure DriveListDriveSelected(Sender: TObject; ADriveIndex: Integer;
       APanel: TFilePanelSelect);
@@ -816,7 +819,7 @@ type
 {$IF DEFINED(MSWINDOWS)}
     procedure OnDriveIconLoaded(Data: PtrInt);
 {$ENDIF}
-    procedure OnDriveGetFreeSpace(Data: PtrInt);
+    procedure OnDriveGetFreeSpace(const Data: TObject);
     procedure OnDriveWatcherEvent(EventType: TDriveWatcherEvent; const ADrive: PDrive);
     procedure AppActivate(Sender: TObject);
     procedure AppDeActivate(Sender: TObject);
@@ -1067,7 +1070,6 @@ type
   TFreeSpaceData = class
     Path: String;
     Result: Boolean;
-    OnFinish: TDataEvent;
     Panel: TFilePanelSelect;
     FileSource: IFileSource;
     FreeSize, TotalSize : Int64;
@@ -1098,8 +1100,6 @@ end;
 procedure TFreeSpaceData.GetFreeSpaceInThread;
 begin
   Result:= FileSource.GetFreeSpace(Path, FreeSize, TotalSize);
-  if Assigned(Application) and not (AppDoNotCallAsyncQueue in Application.Flags) then
-    Application.QueueAsyncCall(OnFinish, PtrInt(Self));
 end;
 
 { TShellTreeView }
@@ -1897,8 +1897,9 @@ begin
   DCDebug('Drive watcher finished');
 
   // Close all tabs.
-  CloseNotebook(LeftTabs);
-  CloseNotebook(RightTabs);
+  // TFileView.Destroy joins its workers before clearing the display lists.
+  LeftTabs.DestroyAllPages;
+  RightTabs.DestroyAllPages;
 
   FreeAndNil(DrivesList);
 
@@ -1917,6 +1918,21 @@ var
   Index: Integer;
   AForm: TfrmEditor;
 begin
+  // Keep the message loop available for TThread.Synchronize while views load.
+  if FileViewsBusy then
+  begin
+    CanClose:= False;
+    if FCloseRetry = nil then
+    begin
+      FCloseRetry:= TTimer.Create(Self);
+      FCloseRetry.Interval:= 50;
+      FCloseRetry.OnTimer:= @RetryClose;
+    end;
+    FCloseRetry.Enabled:= True;
+    Exit;
+  end;
+  if Assigned(FCloseRetry) then FCloseRetry.Enabled:= False;
+
   if OperationsManager.OperationsCount > 0 then
   begin
     CanClose := MessageDlg(rsMsgFileOperationsActive,
@@ -2548,10 +2564,7 @@ end;
 
 procedure TfrmMain.frmMainClose(Sender: TObject; var CloseAction: TCloseAction);
 begin
-  // Process all queued asynchronous events before closing
-  // (frmMainAfterShow, nbPageAfterMouseDown, etc.).
-  Application.ProcessMessages;
-
+  FClosing:= True;
   if tb_close_duplicate_when_closing in gDirTabOptions then
   begin
     Commands.cm_CloseDuplicateTabs(['LeftTabs']);
@@ -5309,6 +5322,7 @@ var
   param: TUpdateDiskCountParam;
   task: TBGTask;
 begin
+  if FClosing then Exit;
   param:= TUpdateDiskCountParam.Create;
   task:= TBGTask.Create(self, @self.callCreateDrivesListInBGT, param);
   task.onFinishedUIWithData:= @self.syncDrivesAndUIInMT;
@@ -5566,6 +5580,11 @@ begin
          Exit(1);
     end;
     QuickViewClose;
+    if Assigned(ANoteBook.View[iPageIndex]) and ANoteBook.View[iPageIndex].HasPendingTasks then
+    begin
+      ANoteBook.Page[iPageIndex].DeferClose;
+      Exit(1);
+    end;
     ANoteBook.RemovePage(iPageIndex);
 
     if UserAnswer=mmrAll then Result:=3 else Result:= 0;
@@ -8062,7 +8081,7 @@ begin
   end;
 end;
 
-procedure TfrmMain.OnDriveGetFreeSpace(Data: PtrInt);
+procedure TfrmMain.OnDriveGetFreeSpace(const Data: TObject);
 var
   aFileView: TFileView;
   sboxDrive: TPaintBox;
@@ -8135,7 +8154,6 @@ begin
       end;
     end;
   end;
-  AData.Free;
 end;
 
 procedure TfrmMain.UpdateFreeSpace(Panel: TFilePanelSelect; Clear: Boolean);
@@ -8145,7 +8163,9 @@ var
   lblDriveInfo: TLabel;
   AData: TFreeSpaceData;
   Button: TKASToolButton;
+  Task: TBGTask;
 begin
+  if FClosing then Exit;
   case Panel of
     fpLeft :
       begin
@@ -8187,18 +8207,40 @@ begin
   AData := TFreeSpaceData.Create;
   AData.Panel := Panel;
   AData.Path := aFileView.CurrentPath;
-  AData.OnFinish := @OnDriveGetFreeSpace;
   AData.FileSource := aFileView.FileSource;
-  TThread.ExecuteInThread(@AData.GetFreeSpaceInThread);
+  // The result updates both the form and a view. Keep the request registered
+  // through the UI callback, just like a drive list refresh.
+  Task:= TBGTask.Create(Self, nil, AData);
+  Task.forceNewThread:= True;
+  Task.onExecute:= @AData.GetFreeSpaceInThread;
+  Task.onFinishedUIWithData:= @OnDriveGetFreeSpace;
+  BGManager.background(Task);
 end;
 
-procedure TfrmMain.CloseNotebook(ANotebook: TFileViewNotebook);
-var
-  I: Integer;
+function TfrmMain.FileViewsBusy: Boolean;
+
+  function Busy(Notebook: TFileViewNotebook): Boolean;
+  var
+    I: Integer;
+    View: TFileView;
+  begin
+    for I:= 0 to Notebook.PageCount - 1 do
+    begin
+      View:= Notebook.View[I];
+      if Assigned(View) and View.HasPendingTasks then Exit(True);
+    end;
+    Result:= False;
+  end;
+
 begin
-  for I := 0 to ANotebook.PageCount - 1 do
-    ANotebook.View[I].Clear;
-  ANotebook.DestroyAllPages;
+  Result:= BGManager.HasTasksFor(Self) or Busy(LeftTabs) or Busy(RightTabs);
+end;
+
+procedure TfrmMain.RetryClose(Sender: TObject);
+begin
+  if FileViewsBusy then Exit;
+  FCloseRetry.Enabled:= False;
+  Close;
 end;
 
 procedure TfrmMain.DriveListDriveSelected(Sender: TObject; ADriveIndex: Integer;
