@@ -66,6 +66,18 @@ def trial(variant, n, same, tree, delay, mode, show):
             app.wait(timeout=6 if found else 1)
     except subprocess.TimeoutExpired:
         timeout=True
+        if app.poll() is None:
+            print('TIMEOUT', n, found, request)
+            try:
+                trace = subprocess.run(['sudo','-n','gdb','-nx','-q','-batch','-ex','set print frame-arguments none',
+                    '-ex','set print address off','-ex','thread apply all bt 18','-p',str(app.pid)],
+                    capture_output=True, text=True, errors='replace', timeout=30)
+                for line in trace.stdout.splitlines():
+                    if line.startswith(('Thread ', '#')):
+                        print('WAIT', line.split(' (')[0][:110])
+                print('STACK',trace.returncode)
+            except subprocess.TimeoutExpired:
+                print('Stack collection timed out')
     finally:
         if app.poll() is None: app.kill()
         app.wait()
@@ -86,6 +98,7 @@ def trial(variant, n, same, tree, delay, mode, show):
     row=dict(v=variant,caption=caption,shown='frmMain.frmMainShow' in raw,n=n,same=same,tree=tree,delay=delay,mode=mode,show=show,window=found,close=request,
              code=app.returncode,result=status,peak=peak,main_end='Main form destroyed' in raw,
              elapsed=round(time.monotonic()-start,2),timed_out=timeout,retries=transient)
+    row['critical']=raw.count('GLib-GObject-CRITICAL')
     print('RESULT '+json.dumps(row, separators=(',',':')))
     if status!='pass':
         print('TRACE',variant,n,json.dumps(traces,separators=(',',':')))
@@ -96,7 +109,7 @@ def trial(variant, n, same, tree, delay, mode, show):
                     print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*12
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()

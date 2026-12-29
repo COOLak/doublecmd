@@ -1,7 +1,7 @@
 name: Repeat GTK2 file view shutdown with the release build
 on:
   push:
-    branches: [ci/close-order]
+    branches: [ci/gtk-wait]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [3332, 3334, 3336, 3338]
+        seed: [3340, 3342, 3344, 3346]
         group: [shutdown]
     env:
       GROUP: ${{ matrix.group }}
@@ -34,7 +34,7 @@ jobs:
       - name: Build release
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs openbox wmctrl
+          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs openbox wmctrl gdb
           make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
           mkdir -p "$HOME/.lazarus"
           sed "s|__LAZARUSDIR__|$PWD/lcl-src|g" lcl-src/tools/install/linux/environmentoptions.xml > "$HOME/.lazarus/environmentoptions.xml"
@@ -47,6 +47,7 @@ jobs:
           git archive HEAD | tar -xf - -C "$target"
           lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
           cp doublecmd "$target/doublecmd"
+          if test -f doublecmd.dbg; then cp doublecmd.dbg "$target/"; fi
       - name: Record application lifecycle on close
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
