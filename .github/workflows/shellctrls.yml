@@ -1,0 +1,49 @@
+name: ShellCtrls regression tests
+on:
+  push:
+    branches: [ci/shellctrls-responsive]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: fpc/Lazarus
+          ref: 87eb622b66083d9b9e87f787ccf788ce47165388
+          path: lcl-src
+          persist-credentials: false
+      - run: git -C lcl-src apply ../.github/lcl.patch
+      - if: runner.os == 'Windows'
+        uses: doublecmd/lazarus-install@7c84c12695900394c873db3a7484873c61f68dbe
+        with:
+          lazarus-version: stable
+          with-cache: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth
+          make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          ./lcl-src/lazbuild --lazarusdir="$PWD/lcl-src" --ws=gtk2 lcl-src/lcl/interfaces/lcl.lpk > "$RUNNER_TEMP/gtk.log" || { tail -50 "$RUNNER_TEMP/gtk.log"; exit 1; }
+          fpc -O2 -dLCL -dLCLgtk2 -Fulcl-src/lcl/units/x86_64-linux/gtk2 -Fulcl-src/lcl/units/x86_64-linux -Fulcl-src/components/lazutils/lib/x86_64-linux -Fulcl-src/packager/units/x86_64-linux -Fulcl-src/components/freetype/lib/x86_64-linux -Fulcl-src/test/lcltests -FE. .github/probe.lpr
+          xvfb-run -a ./probe
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cpu = fpc -iTP
+          $target = fpc -iTO
+          $arch = "$cpu-$target"
+          lazbuild "--lazarusdir=$pwd/lcl-src" "--pcp=$pwd/testcfg" --ws=win32 lcl-src/lcl/interfaces/lcl.lpk > build.log
+          if ($LASTEXITCODE) { Get-Content build.log -Tail 50; exit 1 }
+          fpc -O2 -dLCL -dLCLwin32 "-Fulcl-src/lcl/units/$arch/win32" "-Fulcl-src/lcl/units/$arch" "-Fulcl-src/components/lazutils/lib/$arch" "-Fulcl-src/packager/units/$arch" "-Fulcl-src/components/freetype/lib/$arch" -Fulcl-src/test/lcltests -FE. .github/probe.lpr
+          if ($LASTEXITCODE) { exit 1 }
+          ./probe.exe

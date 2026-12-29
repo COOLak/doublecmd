@@ -1,0 +1,315 @@
+diff --git a/lcl/shellctrls.pas b/lcl/shellctrls.pas
+index 27035d2f..fac6ccd3 100644
+--- a/lcl/shellctrls.pas
++++ b/lcl/shellctrls.pas
+@@ -87,9 +87,14 @@ type
+     FFileSortType: TFileSortType;
+     FInitialRoot: String;
+     FUpdateLock: Integer;
++    FPopulateDepth: Integer;
++    FPendingBase, FPendingPath, FUpdateQueued: Boolean;
++    FRequestedPath: String;
+     FUseBuiltinIcons: Boolean;
+     FOnAddItem: TAddItemEvent;
+     FOnSortCompare: TFileItemCompareEvent;
++    procedure ApplyPendingUpdates(Data: PtrInt);
++    procedure QueuePendingUpdates;
+     function CreateRootNode(const APath: String): TTreeNode;
+     { Setters and getters }
+     function GetPath: string;
+@@ -990,6 +995,8 @@ end;
+ 
+ destructor TCustomShellTreeView.Destroy;
+ begin
++  if Assigned(Application) then
++    Application.RemoveAsyncCalls(Self);
+   ShellListView := nil;
+   inherited Destroy;
+ end;
+@@ -1242,6 +1249,43 @@ begin
+   end;
+ end;
+ 
++// A drive change may rebuild the tree and then select a path while
++// CanExpand still needs its node. Retain requests, never node pointers.
++procedure TCustomShellTreeView.ApplyPendingUpdates(Data: PtrInt);
++var
++  RequestedPath: String;
++begin
++  // Another scan may have dispatched this call. Its finally will requeue it.
++  try
++    if FPopulateDepth <> 0 then Exit;
++    if FPendingBase then
++      PopulateWithBaseFiles;
++    if FPendingPath and not FPendingBase then
++    begin
++      RequestedPath := FRequestedPath;
++      try
++        SetPath(RequestedPath);
++      except
++        // The drive or directory may have gone away before delivery.
++        on EInvalidPath do Exit;
++      end;
++    end;
++  finally
++    FUpdateQueued := False;
++    QueuePendingUpdates;
++  end;
++end;
++
++procedure TCustomShellTreeView.QueuePendingUpdates;
++begin
++  if (FPopulateDepth = 0) and (FPendingBase or FPendingPath) and
++     not FUpdateQueued then
++  begin
++    Application.QueueAsyncCall(@ApplyPendingUpdates, 0);
++    FUpdateQueued := True;
++  end;
++end;
++
+ { Returns true if at least one item was added, false otherwise }
+ function TCustomShellTreeView.PopulateTreeNodeWithFiles(
+   ANode: TTreeNode; ANodePath: string): Boolean;
+@@ -1257,6 +1301,7 @@ begin
+ 
+   Files := TStringList.Create;
+   Items.BeginUpdate;
++  Inc(FPopulateDepth);
+   try
+     Files.OwnsObjects := True;
+     GetFilesInDirectory(ANodePath, AllFilesMask, FObjectTypes, Files,
+@@ -1277,19 +1322,28 @@ begin
+       end;
+     end;
+   finally
+-    Files.Free;
+-    Items.EndUpdate;
++    try
++      Files.Free;
++      Items.EndUpdate;
++    finally
++      Dec(FPopulateDepth);
++      QueuePendingUpdates;
++    end;
+   end;
+ end;
+ 
+ procedure TCustomShellTreeView.PopulateWithBaseFiles;
+-{$if defined(windows) and not defined(wince)}
+ var
++{$if defined(windows) and not defined(wince)}
+   r: LongWord;
+   Drives: array[0..128] of char;
+   pDrive: PChar;
++{$endif}
+   NewNode: TTreeNode;
+ begin
++  FPendingBase := FPopulateDepth <> 0;
++  if FPendingBase then Exit;
++{$if defined(windows) and not defined(wince)}
+   // avoids crashes in the IDE by not populating during design
+   if (csDesigning in ComponentState) then Exit;
+   Items.BeginUpdate;
+@@ -1314,11 +1368,7 @@ begin
+   finally
+     Items.EndUpdate;
+   end;
+-end;
+ {$else}
+-var
+-  NewNode: TTreeNode;
+-begin
+   // avoids crashes in the IDE by not populating during design
+   // also do not populate before loading is done
+   if ([csDesigning, csLoading] * ComponentState <> []) then Exit;
+@@ -1334,8 +1384,8 @@ begin
+   end
+   else
+     PopulateTreeNodeWithFiles(nil, GetBasePath());
+-end;
+ {$endif}
++end;
+ 
+ procedure TCustomShellTreeView.DoSelectionChanged;
+ var
+@@ -1713,6 +1763,13 @@ var
+   end;
+ 
+ begin
++  FPendingPath := (FPopulateDepth <> 0) or FPendingBase;
++  if FPendingPath then
++  begin
++    FRequestedPath := AValue;
++    Exit;
++  end;
++  FRequestedPath := '';
+   RelPath := '';
+ 
+   {$ifdef debug_shellctrls}
+diff --git a/test/lcltests/testshellctrls.pas b/test/lcltests/testshellctrls.pas
+new file mode 100644
+index 00000000..906abb20
+--- /dev/null
++++ b/test/lcltests/testshellctrls.pas
+@@ -0,0 +1,148 @@
++unit TestShellCtrls;
++
++{$mode objfpc}{$H+}
++
++interface
++
++uses
++  Classes, SysUtils, fpcunit, testregistry, Forms, ShellCtrls;
++
++type
++  TTestShellCtrls = class(TTestCase)
++  private
++    FDir: String;
++    FForm: TForm;
++    FTree: TShellTreeView;
++    FCalled, FRootIntact: Boolean;
++    procedure RequestUpdate(Data: PtrInt);
++  protected
++    procedure SetUp; override;
++    procedure TearDown; override;
++  published
++    procedure TestBaseRefreshDuringExpansion;
++    procedure TestLatestPathDuringExpansion;
++    procedure TestDestroyWithPendingRefresh;
++    procedure TestRefreshDuringNextExpansion;
++    procedure TestNewerPathWins;
++    procedure TestPathRemovedBeforeDelivery;
++  end;
++
++implementation
++
++const
++  FolderCount = 201;
++
++procedure TTestShellCtrls.SetUp;
++var
++  Id: TGUID;
++  I: Integer;
++begin
++  inherited SetUp;
++  CreateGUID(Id);
++  FDir := IncludeTrailingPathDelimiter(GetTempDir(False)) + GUIDToString(Id);
++  AssertTrue(CreateDir(FDir));
++  for I := 1 to FolderCount do
++    AssertTrue(CreateDir(FDir + PathDelim + IntToStr(I)));
++  FCalled := False;
++  FRootIntact := False;
++  FForm := TForm.CreateNew(nil);
++  FTree := TShellTreeView.Create(FForm);
++  FTree.Parent := FForm;
++end;
++
++procedure TTestShellCtrls.TearDown;
++var
++  I: Integer;
++begin
++  Application.RemoveAsyncCalls(Self);
++  FreeAndNil(FForm);
++  for I := 1 to FolderCount do
++    RemoveDir(FDir + PathDelim + IntToStr(I));
++  RemoveDir(FDir);
++  inherited TearDown;
++end;
++
++procedure TTestShellCtrls.RequestUpdate(Data: PtrInt);
++begin
++  FCalled := True;
++  if Data <> 0 then
++  begin
++    FTree.PopulateWithBaseFiles;
++    FTree.PopulateWithBaseFiles;
++  end;
++  if Data <> 1 then
++  begin
++    FTree.Path := FDir + PathDelim + '1';
++    FTree.Path := FDir + PathDelim + '2';
++  end;
++  FRootIntact := (FTree.Items.Count = 1) and
++                 (FTree.Items.GetFirstNode.Text = FDir);
++end;
++
++procedure TTestShellCtrls.TestBaseRefreshDuringExpansion;
++begin
++  Application.QueueAsyncCall(@RequestUpdate, 1);
++  FTree.Root := FDir;
++  AssertTrue('No dispatch during enumeration', FCalled);
++  AssertTrue('The expanding node was replaced', FRootIntact);
++  AssertEquals(FolderCount, FTree.Items.GetFirstNode.Count);
++  Application.ProcessMessages;
++  AssertTrue('Base refresh was lost', FTree.Items.GetFirstNode.Text <> FDir);
++end;
++
++procedure TTestShellCtrls.TestLatestPathDuringExpansion;
++begin
++  Application.QueueAsyncCall(@RequestUpdate, 0);
++  FTree.Root := FDir;
++  AssertTrue(FCalled and FRootIntact);
++  Application.ProcessMessages;
++  AssertTrue(Assigned(FTree.Selected));
++  AssertEquals('2', FTree.Selected.Text);
++end;
++
++procedure TTestShellCtrls.TestDestroyWithPendingRefresh;
++begin
++  Application.QueueAsyncCall(@RequestUpdate, 2);
++  FTree.Root := FDir;
++  AssertTrue(FCalled and FRootIntact);
++  FreeAndNil(FTree);
++  Application.ProcessMessages;
++end;
++
++procedure TTestShellCtrls.TestRefreshDuringNextExpansion;
++begin
++  Application.QueueAsyncCall(@RequestUpdate, 1);
++  FTree.Root := FDir;
++  AssertTrue(FCalled and FRootIntact);
++  FTree.Items.GetFirstNode.Collapse(False);
++  FTree.Items.GetFirstNode.Expand(False);
++  AssertEquals(FDir, FTree.Items.GetFirstNode.Text);
++  AssertEquals(FolderCount, FTree.Items.GetFirstNode.Count);
++  Application.ProcessMessages;
++  AssertTrue(FTree.Items.GetFirstNode.Text <> FDir);
++end;
++
++procedure TTestShellCtrls.TestNewerPathWins;
++begin
++  Application.QueueAsyncCall(@RequestUpdate, 0);
++  FTree.Root := FDir;
++  AssertTrue(FCalled and FRootIntact);
++  FTree.Path := FDir + PathDelim + '3';
++  Application.ProcessMessages;
++  AssertEquals('3', FTree.Selected.Text);
++end;
++
++procedure TTestShellCtrls.TestPathRemovedBeforeDelivery;
++begin
++  Application.QueueAsyncCall(@RequestUpdate, 0);
++  FTree.Root := FDir;
++  AssertTrue(FCalled and FRootIntact);
++  AssertTrue(RemoveDir(FDir + PathDelim + '2'));
++  Application.ProcessMessages;
++  FTree.Path := FDir + PathDelim + '1';
++  AssertEquals('1', FTree.Selected.Text);
++end;
++
++initialization
++  RegisterTest(TTestShellCtrls);
++end.
+diff --git a/test/testunits.pas b/test/testunits.pas
+index cc635a91..037ba44d 100644
+--- a/test/testunits.pas
++++ b/test/testunits.pas
+@@ -32,7 +32,7 @@ uses
+   // lazutils
+   TestLazUtils, TestLazFileUtils, TestLazUTF8, TestLazUTF16, TestLConvEncoding, TestAvgLvlTree,
+   // lcltests
+-  TestPen, TestPreferredSize, TestTextStrings, TestListView, TestGraphUtil, TestLazCanvasCopyRect,
++  TestPen, TestPreferredSize, TestTextStrings, TestListView, TestShellCtrls, TestGraphUtil, TestLazCanvasCopyRect,
+   TestLazCanvas, TestAlignControls
+   {$IFDEF LCLCustomDrawn}
+   , TestCustomDrawnStretchMaskBlt
