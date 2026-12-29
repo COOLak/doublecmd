@@ -230,6 +230,7 @@ end;
 
 type
   TSmoke = class(TTimer)
+  public
     Stage, Busy: Integer;
     procedure Tick(Sender: TObject);
   end;
