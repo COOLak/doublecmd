@@ -44,6 +44,6 @@ jobs:
           $arch = "$cpu-$target"
           lazbuild "--lazarusdir=$pwd/lcl-src" "--pcp=$pwd/testcfg" --ws=win32 lcl-src/lcl/interfaces/lcl.lpk > build.log
           if ($LASTEXITCODE) { Get-Content build.log -Tail 50; exit 1 }
-          fpc -O2 -dLCL -dLCLwin32 "-Fulcl-src/lcl/units/$arch/win32" "-Fulcl-src/lcl/units/$arch" "-Fulcl-src/components/lazutils/lib/$arch" "-Fulcl-src/packager/units/$arch" "-Fulcl-src/components/freetype/lib/$arch" -Fulcl-src/test/lcltests -FE. .github/probe.lpr
+          fpc -O2 -dLCL -dLCLwin32 "-Fulcl-src/lcl/units/$arch/win32" "-Fulcl-src/lcl/units/$arch" "-Fulcl-src/components/lazutils/lib/$arch" "-Fulcl-src/packager/units/$arch" "-Fulcl-src/components/freetype/lib/$arch" -Fulcl-src/test/lcltests .github/probe.lpr
           if ($LASTEXITCODE) { exit 1 }
-          ./probe.exe
+          ./.github/probe.exe
