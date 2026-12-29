@@ -123,6 +123,18 @@ var
   LogPath: String;
 {$ENDIF}
 
+procedure TestTree;
+var
+  I: Integer;
+begin
+  DCDebug('TREE_PANEL ' + IntToStr(Ord(gShowIcons)));
+  gSeparateTree:= True;
+  for I:= 1 to 3 do
+    frmMain.UpdateShellTreeView;
+  DCDebug('TREE_OK');
+  frmMain.Close;
+end;
+
 begin
   // Initialize again
   uSystem.Initialize;
@@ -246,8 +258,11 @@ begin
       // in Application.CreateForm above.
       uKeyboard.HookKeyboardLayoutChanged;
 
+      {$IFDEF LINUX}
       frmMain.Show;
       Application.ProcessMessages;
+      {$ENDIF}
+      TestTree;
       Application.Run;
 
       if not UniqueInstance.isAnotherDCRunningWhileIamTerminating then
