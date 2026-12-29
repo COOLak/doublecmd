@@ -1,4 +1,4 @@
-name: Compare folder icons on the same runner with identical panel and tree actions
+name: Compare unmodified GTK2 entry points with and without the folder icon changes
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [same, repeat, separate, split, no-watch]
+        lane: [3330, 3331, 3332, 3333]
     env:
       LANE: ${{ matrix.lane }}
-      SEED: ${{ strategy.job-index }}
+      SEED: ${{ matrix.lane }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -48,15 +48,14 @@ jobs:
           fpc -iV
           lazbuild --version
           for variant in master icons; do
-            cp .github/pair.lpr "$RUNNER_TEMP/programs/$variant/src/doublecmd.lpr"
             (
               cd "$RUNNER_TEMP/programs/$variant"
               ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
               lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
             )
           done
-      - name: Run 32 pairs in balanced order
+      - name: Run 48 pairs with fresh profiles in balanced order
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
-          dbus-run-session -- xvfb-run -a python3 -u .github/paired.py
+          dbus-run-session -- xvfb-run -a python3 -u .github/regular.py

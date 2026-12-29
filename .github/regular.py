@@ -16,7 +16,6 @@ for parent in ('left','right'):
         (root/parent/('sample-%02d.txt'%i)).write_text('test')
 (root/'user-dirs.dirs').write_text(''.join(f'XDG_{n}_DIR="{root}/left/{n}"\n' for n in folders))
 def trial(variant, n, same, tree, delay, mode, show):
-    if os.environ['GROUP']=='theme': mode=2
     cfg = root / (variant + str(n))
     cfg.mkdir()
     options = f'<TreeIconMode>{mode}</TreeIconMode><PanelFolderIconMode>{mode}</PanelFolderIconMode>' if mode else ''
@@ -78,35 +77,30 @@ def trial(variant, n, same, tree, delay, mode, show):
         if 'FileSystemWatcher thread starting' in line: active+=1
         if 'FileSystemWatcher thread finished' in line: active-=1
         peak=max(peak,active)
-    ok = app.returncode==0 and request and 'Shutting down PixmapManager' in raw and not (cfg/'doublecmd.err').exists()
+    ok = 'Main form destroyed' in raw and app.returncode==0 and request and 'Shutting down PixmapManager' in raw and not (cfg/'doublecmd.err').exists()
     status = 'av' if av else 'timeout' if timeout else 'pass' if ok else 'other'
     traces = {}
     for k,data in [('log',read(log)), ('stderr',read(out)), ('err',read(cfg/'doublecmd.err'))]:
         traces[k] = re.findall(r'(?i)EAccessViolation|Access violation|segmentation fault|EThreadError|EInvalidOperation|Thread error|ExceptionOccurred|FileView is destroyed while loading file list|Destroying main form|Main form destroyed|FileSystemWatcher thread (?:starting|finished)|frmMain.frmMainShow|Shutting down PixmapManager', data)[:40]
-    row=dict(v=variant,caption=caption,shown='frmMain.frmMainShow' in raw,n=n,same=same,tree=tree,delay=delay,mode=mode,show=show,window=found,close=request,
+    row=dict(first=variant==variants[0],v=variant,caption=caption,shown='frmMain.frmMainShow' in raw,n=n,same=same,tree=tree,delay=delay,mode=mode,show=show,window=found,close=request,
              code=app.returncode,result=status,peak=peak,main_end='Main form destroyed' in raw,
              elapsed=round(time.monotonic()-start,2),timed_out=timeout,retries=transient)
     row['critical']=raw.count('GLib-GObject-CRITICAL')
     print('RESULT '+json.dumps(row, separators=(',',':')))
     if status!='pass':
         print('TRACE',variant,n,json.dumps(traces,separators=(',',':')))
-        for text in (read(cfg/'doublecmd.err'),read(out),read(log)):
-            for line in text.splitlines()[-50:]:
-                if re.search(r'(?i)line [0-9]+ of |assertion|aborted|invalid pointer|critical|error:|fatal|thread error|main form|watcher|exception|shutdown|closed|destroy|free\(|malloc|corrupt|failure|failed',line):
-                    clean=re.sub(r'\$[0-9A-F]{8,}|0x[a-f0-9]+','',line)
-                    print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0,1,2],[3],[False,True]))
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()
 try:
     for n,case in enumerate(cases,1):
-        variants=[os.environ['VARIANT']]
-        rng.shuffle(variants)
+        variants=['master','icons']
+        if case[-1]: variants.reverse()
         for variant in variants:
-            counts[variant,trial(variant,n,*case)]+=1
+            counts[variant,trial(variant,n,*case[:-1])]+=1
 finally:
     wm.terminate()
     print('TOTAL',dict(counts))
