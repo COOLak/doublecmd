@@ -124,6 +124,7 @@ type
     }
     FExtToMimeIconName: TFPDataHashTable;
     FIconTheme: TIconTheme;
+    FSystemThemeInitialized: Boolean;
     FHomeFolder: String;
     {$ENDIF}
     {en
@@ -345,6 +346,7 @@ type
     function GetDefaultDriveIcon(IconSize : Integer; clBackColor : TColor) : Graphics.TBitmap;
     function GetArchiveIcon(IconSize: Integer; clBackColor : TColor) : Graphics.TBitmap;
     function GetFolderIcon(IconSize: Integer; clBackColor : TColor) : Graphics.TBitmap;
+    function GetNativeFolderIcon(const APath: String; ASize: Integer): Graphics.TBitmap;
     {en
        Returns default icon for a file.
        For example default folder icon for folder, default executable icon for *.exe, etc.
@@ -1671,6 +1673,7 @@ begin
     begin
       LoadMimeIconNames; // For use with GetMimeIcon
       FIconTheme.Load; // Load system icon theme.
+      FSystemThemeInitialized:= True;
       LoadLegacyPixmaps;
     end;
   {$ENDIF}
@@ -2804,6 +2807,60 @@ begin
       begin
         Result := StretchRetinaBitmap(Result, IconSize, clBackColor, True);
       end;
+  end;
+end;
+
+function TPixMapManager.GetNativeFolderIcon(const APath: String; ASize: Integer): Graphics.TBitmap;
+{$IF DEFINED(MSWINDOWS)}
+var
+  Info: TSHFileInfoW;
+  Index: PtrInt;
+{$ELSEIF DEFINED(DARWIN)}
+var
+  Image: NSImage;
+{$ELSEIF DEFINED(XDG)}
+var
+  IconName: String;
+{$ENDIF}
+begin
+  Result:= nil;
+  try
+    {$IF DEFINED(MSWINDOWS)}
+    if SHGetFileInfoW(PWideChar(CeUtf8ToUtf16(APath)), 0, Info, SizeOf(Info),
+      SHGFI_SYSICONINDEX) = 0 then Exit;
+    Index:= Info.iIcon + SystemIconIndexStart;
+    {$IF DEFINED(LCLQT5)}
+    FPixmapsLock.Acquire;
+    try
+      Index:= CheckAddSystemIcon(Index);
+    finally
+      FPixmapsLock.Release;
+    end;
+    {$ENDIF}
+    Result:= GetBitmap(Index);
+    {$ELSEIF DEFINED(DARWIN)}
+    Image:= TDarwinFileUtil.getIconForFile(APath);
+    if Assigned(Image) then
+      Result:= TDarwinImageUtil.toBitmap(TDarwinImageUtil.getBestWithSize(Image, ASize));
+    {$ELSEIF DEFINED(XDG)}
+    IconName:= GioFileGetIcon(APath);
+    if IconName = EmptyStr then Exit;
+    FPixmapsLock.Acquire;
+    try
+      // The file panel may use standard icons while the tree uses the desktop theme.
+      if not FSystemThemeInitialized then
+      begin
+        FIconTheme.Load;
+        FSystemThemeInitialized:= True;
+      end;
+      Result:= LoadThemeIcon(FIconTheme, IconName, ASize);
+    finally
+      FPixmapsLock.Release;
+    end;
+    {$ENDIF}
+  except
+    on E: Exception do
+      DCDebug(Format('Cannot load folder icon for %s: %s', [APath, E.Message]));
   end;
 end;
 

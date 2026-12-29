@@ -79,6 +79,7 @@ type
   TTabsPosition = (tbpos_top, tbpos_bottom);
   { Show icons mode }
   TShowIconsMode = (sim_none, sim_standart, sim_all, sim_all_and_exe);
+  TTreeIconMode = (timStandard, timSystem, timFluent);
   { Custom icons mode }
   TCustomIconsMode = set of (cimDrive, cimFolder, cimArchive);
   TScrollMode = (smLineByLineCursor, smLineByLine, smPageByPage);
@@ -507,6 +508,7 @@ var
   gIconsInMenusSize,
   gIconsInMenusSizeNew: Integer;
   gShowHiddenDimmed: Boolean;
+  gTreeIconMode: TTreeIconMode;
   gIconTheme: String;
 
   { Keys page }
@@ -2262,6 +2264,7 @@ begin
   gIconsInMenusSize := 16;
   gIconsInMenusSizeNew := gIconsInMenusSize;
   gShowHiddenDimmed := False;
+  gTreeIconMode := timStandard;
   gIconTheme := DC_THEME_NAME;
 
   { Ignore list page }
@@ -2743,7 +2746,7 @@ var
   ATemp: UInt32;
   DecimalSeparator: String;
   Root, Node, SubNode: TXmlNode;
-  LoadedConfigVersion, iIndexContextMode: Integer;
+  LoadedConfigVersion, iIndexContextMode, TreeMode: Integer;
   oldQuickSearch: Boolean = True;
   oldQuickFilter: Boolean = False;
   oldQuickSearchMode: TShiftState = [ssCtrl, ssAlt];
@@ -3331,6 +3334,11 @@ begin
     begin
       gIconTheme := GetValue(Node, 'Theme', gIconTheme);
       gShowHiddenDimmed := GetValue(Node, 'ShowHiddenDimmed', gShowHiddenDimmed);
+      TreeMode := GetValue(Node, 'TreeIconMode', Ord(timStandard));
+      if (TreeMode >= Ord(Low(TTreeIconMode))) and (TreeMode <= Ord(High(TTreeIconMode))) then
+        gTreeIconMode := TTreeIconMode(TreeMode)
+      else
+        gTreeIconMode := timStandard;
       gShowIcons := TShowIconsMode(GetValue(Node, 'ShowMode', Integer(gShowIcons)));
       gIconOverlays := GetValue(Node, 'ShowOverlays', gIconOverlays);
       gIconsSize := GetValue(Node, 'Size', gIconsSize);
@@ -3957,6 +3965,7 @@ begin
     Node := FindNode(Root, 'Icons', True);
     SetValue(Node, 'Theme', gIconTheme);
     SetValue(Node, 'ShowHiddenDimmed', gShowHiddenDimmed);
+    SetValue(Node, 'TreeIconMode', Ord(gTreeIconMode));
     SetValue(Node, 'ShowMode', Integer(gShowIconsNew));
     SetValue(Node, 'ShowOverlays', gIconOverlays);
     SetValue(Node, 'Size', gIconsSizeNew);
