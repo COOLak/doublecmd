@@ -108,6 +108,7 @@ type
     // TBGManager
     procedure onBGFinished(const task: TBGTask);
   public
+    function HasTasksFor(AOwner: TComponent): Boolean;
     procedure background(const task: TBGTask);
   end;
 
@@ -313,6 +314,20 @@ begin
     // maybe it still has other background threads
     // we could consider iterating through _list to check if task.owner remains,
     // but it doesn't seem necessary for now
+  finally
+    _lock.Release;
+  end;
+end;
+
+function TBGManager.HasTasksFor(AOwner: TComponent): Boolean;
+var
+  I: Integer;
+begin
+  _lock.Acquire;
+  try
+    for I:= 0 to _list.Count - 1 do
+      if TBGTask(_list[I]).owner = AOwner then Exit(True);
+    Result:= False;
   finally
     _lock.Release;
   end;
