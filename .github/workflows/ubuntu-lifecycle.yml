@@ -1,4 +1,4 @@
-name: Ubuntu panel timer comparison
+name: Compare folder icons and shutdown on Ubuntu GTK2
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, themed, base_watcher, themed_watcher]
+        variant: [master, themed, close, themed_close]
     env:
       VARIANT: ${{ matrix.variant }}
     timeout-minutes: 30
@@ -28,33 +28,38 @@ jobs:
       - name: Prepare pinned application and toolkit
         run: |
           set -eu
-          cp .github/lifecycle.py "$RUNNER_TEMP/"
-          git fetch --no-tags --depth=1 https://github.com/COOLak/doublecmd.git refs/heads/ci/standalone-icons
-          test "$(git rev-parse FETCH_HEAD)" = "67682afce09f38fbeef1373941f07c60c6c3bdbb"
-          git show FETCH_HEAD:src/doublecmd.lpr > "$RUNNER_TEMP/probe.lpr"
-          git checkout --detach baa8568332a91600cd8e49eb7b8a2e7b3dbf6754
+          cp .github/{lifecycle.py,regular.py,icons.lpr} "$RUNNER_TEMP/"
+          git fetch --no-tags --depth=1 origin 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc 00ccf6edb206fdb077dead439065d6edcf584a97 baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 edf8f33cb03f6417e759ac0951dea9e9640c1f67
+          case "$VARIANT" in
+            master) expected=8d0feb63c8fcd3415ad02dd6609033a21a0e41e4 ;;
+            themed) expected=d4d930a04ef780a548929c934a35b8fd5560be76 ;;
+            close) expected=c5b5bdafe9afbf6fc8ae1ba0e596f8cc898215ad ;;
+            themed_close) expected=12844146b7b7648619392a3e2093004cd5990752 ;;
+          esac
+          if [[ "$VARIANT" = *close ]]; then
+            git checkout --detach 00ccf6edb206fdb077dead439065d6edcf584a97
+          else
+            git checkout --detach 9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
+          fi
           if [[ "$VARIANT" = themed* ]]; then
-            git checkout --detach FETCH_HEAD
+            git diff --binary baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 edf8f33cb03f6417e759ac0951dea9e9640c1f67 | git apply --index
           else
             python3 - <<'PY'
           import os
           from pathlib import Path
-          s=(Path(os.environ['RUNNER_TEMP'])/'probe.lpr').read_text()
+          p=Path(os.environ['RUNNER_TEMP'])/'icons.lpr'
+          s=p.read_text()
           s=s[:s.index('procedure TestPanelIcons;')]+s[s.index('type\n  TSmoke'):]
-          s=s.replace('    TestTree;', "    DCDebug('CONTROL_OK');")
-          Path('src/doublecmd.lpr').write_text(s)
+          p.write_text(s.replace('    TestTree;', "    DCDebug('CONTROL_OK');"))
           PY
           fi
-          if [[ "$VARIANT" = *_watcher ]]; then
-            git fetch --no-tags --depth=2 https://github.com/doublecmd/doublecmd.git refs/pull/3334/head
-            test "$(git rev-parse FETCH_HEAD)" = 3df2c6ca852fd595016fce3c2fc82250acd9ab47
-            git diff FETCH_HEAD^ FETCH_HEAD | git apply --index
-          fi
-          git add src/doublecmd.lpr
-          echo "BUILD $VARIANT $(git write-tree) $(git -C lcl-src write-tree)"
+          echo "BUILD $VARIANT $(git write-tree)"
+          test "$(git write-tree)" = "$expected"
+          mkdir -p "$RUNNER_TEMP/programs/$VARIANT"
+          git archive "$expected" | tar -xf - -C "$RUNNER_TEMP/programs/$VARIANT"
       - name: Build release
         run: |
-          sudo apt-get update -qq
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 update -qq
           sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl fp-units-gtk2 fp-units-gfx fp-units-misc fp-units-net fp-units-db fp-utils libgtk2.0-dev libdbus-1-dev xvfb xauth x11-utils adwaita-icon-theme dbus-x11 gvfs openbox wmctrl
           make -C lcl-src lazbuild > "$RUNNER_TEMP/build.log" || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
           mkdir -p "$HOME/.lazarus"
@@ -64,8 +69,18 @@ jobs:
           lazbuild --version
           ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
           lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
-      - name: Repeat the same two timer ticks with fresh settings
+          cp doublecmd "$RUNNER_TEMP/programs/$VARIANT/doublecmd"
+          cp "$RUNNER_TEMP/icons.lpr" src/doublecmd.lpr
+          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/test.log" || { tail -50 "$RUNNER_TEMP/test.log"; exit 1; }
+      - name: Check icon selection and shutdown 40 times
+        id: timer
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
           dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/lifecycle.py"
+
+      - name: Close the regular release build 64 times
+        if: ${{ !cancelled() && (steps.timer.outcome == 'success' || steps.timer.outcome == 'failure') }}
+        run: |
+          export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory SEED=3330 GROUP=theme
+          dbus-run-session -- xvfb-run -a python3 -u "$RUNNER_TEMP/regular.py"
