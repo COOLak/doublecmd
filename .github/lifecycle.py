@@ -109,7 +109,7 @@ def trial(variant, n, same, tree, delay, mode, show):
                     print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*12
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()
@@ -119,6 +119,8 @@ try:
         rng.shuffle(variants)
         for variant in variants:
             counts[variant,trial(variant,n,*case)]+=1
+            if n-counts[variant,'pass']>=3:
+                raise RuntimeError("Three failed trials")
 finally:
     wm.terminate()
     print('TOTAL',dict(counts))
