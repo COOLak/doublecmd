@@ -70,7 +70,7 @@ def trial(variant, n, same, tree, delay, mode, show):
             print('TIMEOUT', n, found, request)
             try:
                 trace = subprocess.run(['sudo','-n','gdb','-nx','-q','-batch','-ex','set print frame-arguments none',
-                    '-ex','set print address off','-ex','thread apply all bt 18','-p',str(app.pid)],
+                    '-ex','set print address off','-ex','thread apply all bt 72','-p',str(app.pid)],
                     capture_output=True, text=True, errors='replace', timeout=30)
                 for line in trace.stdout.splitlines():
                     if line.startswith(('Thread ', '#')):
@@ -109,7 +109,7 @@ def trial(variant, n, same, tree, delay, mode, show):
                     print('EVENT',clean[:190])
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*8
+cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*10
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()

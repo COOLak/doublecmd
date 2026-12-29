@@ -224,7 +224,6 @@ type
     procedure handleFSEvent(event:TDarwinFSWatchEvent);
     {$ENDIF}
     procedure DoWatcherEvent;
-    function GetWatchersCount: Integer;
     function GetWatchPath(var aWatchPath: String): Boolean;
     {$IF DEFINED(MSWINDOWS)}
     function IsPathObserved(Watch: TOSWatch; FileName: String): Boolean;
@@ -259,7 +258,6 @@ type
     {$IFDEF DARWIN}
     procedure UpdateWatch;
     {$ENDIF}
-    property WatchersCount: Integer read GetWatchersCount;
   end;
 
 var
@@ -306,25 +304,20 @@ begin
     Result := False;
 end;
 
+// Removing the last observer releases its OS watch. Reuse the idle thread
+// until finalization so a path change cannot pump queued UI callbacks
+// inside WaitFor while another panel is registering its observer.
 class procedure TFileSystemWatcher.RemoveWatch(aWatchPath: String;
                                                aWatcherEvent: TFSWatcherEvent);
 begin
   if Assigned(FileSystemWatcher) then
-  begin
     FileSystemWatcher.RemoveWatch(aWatchPath, aWatcherEvent);
-    if FileSystemWatcher.WatchersCount = 0 then
-      DestroyFileSystemWatcher;
-  end;
 end;
 
 class procedure TFileSystemWatcher.RemoveWatch(aWatcherEvent: TFSWatcherEvent);
 begin
   if Assigned(FileSystemWatcher) then
-  begin
     FileSystemWatcher.RemoveWatch(aWatcherEvent);
-    if FileSystemWatcher.WatchersCount = 0 then
-      DestroyFileSystemWatcher;
-  end;
 end;
 
 {$IFDEF DARWIN}
@@ -1009,16 +1002,6 @@ begin
         HandleException(e, Self);
     end;
   end; { if }
-end;
-
-function TFileSystemWatcherImpl.GetWatchersCount: Integer;
-begin
-  FWatcherLock.Acquire;
-  try
-    Result := FOSWatchers.Count;
-  finally
-    FWatcherLock.Release;
-  end; { try - finally }
 end;
 
 function TFileSystemWatcherImpl.GetWatchPath(var aWatchPath: String): Boolean;
