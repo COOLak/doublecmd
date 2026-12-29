@@ -1,7 +1,7 @@
 name: Repeat ordinary Windows file view shutdown
 on:
   push:
-    branches: [ci/close-recheck]
+    branches: [ci/close-platforms]
 permissions:
   contents: read
 jobs:

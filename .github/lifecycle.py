@@ -66,20 +66,6 @@ def trial(variant, n, same, tree, delay, mode, show):
             app.wait(timeout=6 if found else 1)
     except subprocess.TimeoutExpired:
         timeout=True
-        if app.poll() is None:
-            print('TIMEOUT', n, found, request)
-            waiters=subprocess.run(['ps','--ppid',str(app.pid),'-o','comm=,stat=,wchan='],capture_output=True,text=True)
-            print('WAITERS', waiters.stdout[:200])
-            try:
-                trace = subprocess.run(['sudo','-n','gdb','-nx','-q','-batch','-ex','set print frame-arguments none',
-                    '-ex','set print address off','-ex','thread apply all bt 72','-p',str(app.pid)],
-                    capture_output=True, text=True, errors='replace', timeout=30)
-                for line in trace.stdout.splitlines():
-                    if line.startswith(('Thread ', '#')):
-                        print('WAIT', line.split(' (')[0][:110])
-                print('STACK',trace.returncode)
-            except subprocess.TimeoutExpired:
-                print('Stack collection timed out')
     finally:
         if app.poll() is None: app.kill()
         app.wait()

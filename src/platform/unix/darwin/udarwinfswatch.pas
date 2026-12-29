@@ -177,7 +177,7 @@ private
   procedure doCallback( const watchPath:String; const internalEvent:TInternalEvent );
 
   procedure updateStream;
-  procedure closeStream(const stream: FSEventStreamRef);
+  procedure closeStream(var stream: FSEventStreamRef);
 
   procedure waitingForPathsChange;
   procedure waitingForStreamUpdate;
@@ -686,8 +686,8 @@ end;
 
 procedure TDarwinFSWatcher.updateStream;
 var
-  watchPaths: NSArray;
-  stream: FSEventStreamRef;
+  watchPaths: NSArray = nil;
+  stream: FSEventStreamRef = nil;
   pathsChanged: Boolean;
 
   procedure copyProtectedToLocalWithLock;
@@ -707,9 +707,12 @@ var
     _condition.lock;
     try
       pathsChanged:= NOT _watchPaths.isEqualToArray(_streamPaths);
+      if _state = stateTerminated then Exit;
+      // Return ownership even if another update is already pending.
+      _stream:= stream;
+      stream:= nil;
       if pathsChanged then
         Exit;
-      _stream:= stream;
       self.doWakeupAllWaiting( stateStreamUpdated );
     finally
       _condition.unlock;
@@ -718,6 +721,8 @@ var
 
   procedure releaseLocal;
   begin
+    // Termination may have started while the monitor owned the stream.
+    closeStream( stream );
     watchPaths.release;
   end;
 
@@ -743,8 +748,25 @@ var
                  _lastEventId,
                  _latency/1000,
                  CREATE_FLAGS );
-      FSEventStreamScheduleWithRunLoop( stream, _runLoop, kCFRunLoopDefaultMode );
-      FSEventStreamStart( stream );
+      if not Assigned(stream) then Exit;
+      _condition.lock;
+      try
+        if _state = stateTerminated then
+        begin
+          FSEventStreamRelease(stream);
+          stream:= nil;
+          Exit;
+        end;
+        FSEventStreamScheduleWithRunLoop( stream, _runLoop, kCFRunLoopDefaultMode );
+        if not FSEventStreamStart( stream ) then
+        begin
+          FSEventStreamInvalidate(stream);
+          FSEventStreamRelease(stream);
+          stream:= nil;
+        end;
+      finally
+        _condition.unlock;
+      end;
     end;
   end;
 
@@ -762,7 +784,7 @@ begin
   until (_state=stateTerminated) or NOT pathsChanged;
 end;
 
-procedure TDarwinFSWatcher.closeStream(const stream: FSEventStreamRef);
+procedure TDarwinFSWatcher.closeStream(var stream: FSEventStreamRef);
 begin
   if NOT Assigned(stream) then
     Exit;
@@ -770,6 +792,8 @@ begin
   FSEventStreamStop( stream );
   FSEventStreamInvalidate( stream );
   FSEventStreamRelease( stream );
+  // The empty path list has no replacement to publish.
+  stream:= nil;
 end;
 
 procedure TDarwinFSWatcher.start;
