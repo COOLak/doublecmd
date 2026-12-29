@@ -1,109 +1,52 @@
-import collections, itertools, json, os, random, re, subprocess, time
 from pathlib import Path
-
-programs = Path(os.environ['RUNNER_TEMP']) / 'programs'
-root = Path(os.environ['RUNNER_TEMP']) / 'trials'
-root.mkdir()
-wm = subprocess.Popen(['openbox', '--sm-disable'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-time.sleep(1)
-assert wm.poll() is None
-subprocess.run(['wmctrl','-m'], check=True)
-folders = ['DESKTOP','DOCUMENTS','DOWNLOAD','MUSIC','PICTURES','VIDEOS']
-for parent in ('left','right'):
-    for f in folders:
-        (root/parent/f).mkdir(parents=True)
-    for i in range(20):
-        (root/parent/('sample-%02d.txt'%i)).write_text('test')
-(root/'user-dirs.dirs').write_text(''.join(f'XDG_{n}_DIR="{root}/left/{n}"\n' for n in folders))
-def trial(variant, n, same, tree, delay, mode, show):
-    if os.environ['GROUP']=='theme': mode=2
-    cfg = root / (variant + str(n))
-    cfg.mkdir()
-    options = f'<TreeIconMode>{mode}</TreeIconMode><PanelFolderIconMode>{mode}</PanelFolderIconMode>' if mode else ''
-    (cfg/'doublecmd.xml').write_text(
-        '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
-        f'<Layout><SeparateTree>{tree}</SeparateTree></Layout>'
-        '<Behaviours><OnlyOneAppInstance>False</OnlyOneAppInstance><ConfirmQuit>False</ConfirmQuit></Behaviours>'
-        f'<Icons><Size>24</Size><ShowMode>{show}</ShowMode>{options}</Icons></doublecmd>')
-    log = cfg/'dc.log'
-    out = cfg/'stdout'
-    left, right = root/'left', root/('left' if same else 'right')
-    start = time.monotonic()
-    with out.open('wb') as dest:
-        app = subprocess.Popen([str(programs/variant/'doublecmd'),'--no-splash',f'--config-dir={cfg}/',
-            f'--debug-log={log}',f'--servername=Life{variant}{n}', '-L',left,'-R',right],
-            cwd=programs/variant, env={**os.environ,'XDG_CONFIG_HOME':str(root)},stdout=dest,stderr=subprocess.STDOUT)
-    caption = 'none'
-    transient = 0
-    found = False
-    request = False
-    timeout = False
-    window = ''
-    try:
-        while time.monotonic()-start < 12 and app.poll() is None:
-            listing = subprocess.run(['wmctrl','-lp'], capture_output=True, text=True, errors='replace')
-            if listing.returncode != 0:
-                if not any(e in listing.stderr for e in ('BadWindow','BadDrawable')):
-                    raise RuntimeError(listing.stderr)
-                transient += 1
-                time.sleep(.04)
-                continue
-            rows = listing.stdout.splitlines()
-            for line in rows:
-                fields = line.split(None,4)
-                if len(fields)==5 and fields[2] in (str(app.pid),'0','-1') and 'Double Commander' in fields[4] and 'Error' not in fields[4]:
-                    caption='versioned' if 'Double Commander 1.' in fields[4] else 'other'
-                    window=fields[0]
-                    break
-            if window: break
-            time.sleep(.04)
-        if window:
-            found = True
-            time.sleep(delay)
-            if app.poll() is None:
-                request = subprocess.run(['wmctrl','-ic',window]).returncode==0
-        if app.poll() is None:
-            app.wait(timeout=6 if found else 1)
-    except subprocess.TimeoutExpired:
-        timeout=True
-    finally:
-        if app.poll() is None: app.kill()
-        app.wait()
-    def read(p):
-        return p.read_text(errors='replace') if p.exists() else ''
-    raw = read(log)+'\n'+read(out)+'\n'+read(cfg/'doublecmd.err')
-    av = bool(re.search('access violation|EAccessViolation|segmentation fault', raw, re.I)) or app.returncode == -11
-    peak=active=0
-    for line in read(log).splitlines():
-        if 'FileSystemWatcher thread starting' in line: active+=1
-        if 'FileSystemWatcher thread finished' in line: active-=1
-        peak=max(peak,active)
-    ok = app.returncode==0 and request and 'Shutting down PixmapManager' in raw and not (cfg/'doublecmd.err').exists()
-    status = 'av' if av else 'timeout' if timeout else 'pass' if ok else 'other'
-    traces = {}
-    for k,data in [('log',read(log)), ('stderr',read(out)), ('err',read(cfg/'doublecmd.err'))]:
-        traces[k] = re.findall(r'(?i)EAccessViolation|Access violation|segmentation fault|EThreadError|EInvalidOperation|Thread error|ExceptionOccurred|FileView is destroyed while loading file list|Destroying main form|Main form destroyed|FileSystemWatcher thread (?:starting|finished)|frmMain.frmMainShow|Shutting down PixmapManager', data)[:40]
-    row=dict(v=variant,caption=caption,shown='frmMain.frmMainShow' in raw,n=n,same=same,tree=tree,delay=delay,mode=mode,show=show,window=found,close=request,
-             code=app.returncode,result=status,peak=peak,main_end='Main form destroyed' in raw,
-             elapsed=round(time.monotonic()-start,2),timed_out=timeout,retries=transient)
-    print('RESULT '+json.dumps(row, separators=(',',':')))
-    if status!='pass':
-        print('TRACE',variant,n,json.dumps(traces,separators=(',',':')))
-    return status
-
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0],[3]))*4
-rng=random.Random(int(os.environ['SEED']))
-rng.shuffle(cases)
+import subprocess,os,json,re,collections
+root=Path.cwd()
+variant=os.environ['VARIANT']
 counts=collections.Counter()
-try:
-    for n,case in enumerate(cases,1):
-        variants=['master','close','watcher','combined']
-        if os.environ['GROUP']=='theme':
-            variants=['master','theme','theme_close','theme_watcher']
-        rng.shuffle(variants)
-        for variant in variants:
-            counts[variant,trial(variant,n,*case)]+=1
-finally:
-    wm.terminate()
-    print('TOTAL',dict(counts))
-assert all(counts[v,'pass']==len(cases) for v in variants),counts
+for n in range(1,41):
+    mode='1' if n%2 else '3'
+    cfg = root / ('tree-test-' + str(n))
+    cfg.mkdir()
+    (cfg / 'doublecmd.xml').write_text(
+        '<doublecmd DCVersion="1.3.0 alpha" ConfigVersion="18">'
+        f'<Icons><ShowMode>{mode}</ShowMode><PanelFolderIconMode>2</PanelFolderIconMode></Icons></doublecmd>')
+    win = os.name == 'nt'
+    if not win:
+        names = ['DESKTOP', 'DOCUMENTS', 'DOWNLOAD', 'MUSIC', 'PICTURES', 'VIDEOS']
+        xdg = root / ('xdg-' + str(n))
+        xdg.mkdir()
+        paths = []
+        for name in names:
+            path = cfg / ('Moved ' + name)
+            path.mkdir()
+            paths.append(f'XDG_{name}_DIR="{path}"\n')
+        (xdg / 'user-dirs.dirs').write_text(''.join(paths))
+        os.environ['XDG_CONFIG_HOME'] = str(xdg)
+    exe = root / ('doublecmd.exe' if win else 'doublecmd')
+    log = cfg / 'debug.log'
+    timed=False
+    try:
+        r=subprocess.run([exe, '--no-splash', f'--config-dir={cfg}{os.sep}',
+                  f'--debug-log={log}', '-L', cfg, '-R', cfg],capture_output=True,timeout=14)
+        code=r.returncode
+        out=(r.stdout+r.stderr).decode(errors='replace')
+    except subprocess.TimeoutExpired:
+        timed=True
+        code=-9
+        out=''
+    err=cfg/'doublecmd.err'
+    raw='\n'.join([out]+[f.read_text(errors='replace') for f in [log,err] if f.exists()])
+    av=bool(re.search('access violation|EAccessViolation|segmentation fault', raw,re.I)) or code==-11
+    data=log.read_text(errors='replace') if log.exists() else ''
+    peak=active=0
+    for line in data.splitlines():
+        if 'FileSystemWatcher thread starting' in line:active+=1
+        if 'FileSystemWatcher thread finished' in line:active-=1
+        peak=max(peak,active)
+    done='PANELS_IDLE' in data and (('PANEL_OK' in data and 'TREE_OK' in data) if variant.startswith('themed') else 'CONTROL_OK' in data)
+    ok=done and code==0 and 'Shutting down PixmapManager' in data and not err.exists()
+    status='av' if av else 'timeout' if timed else 'pass' if ok else 'other'
+    counts[status]+=1
+    print('RESULT '+json.dumps(dict(v=variant,n=n,show=mode,code=code,result=status,peak=peak,checks=done,thread_error='EThreadError' in raw,view_error='FileView is destroyed' in raw),separators=(',',':')))
+print('TOTAL',variant,dict(counts))
+assert counts['pass']==40

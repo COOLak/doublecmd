@@ -1,4 +1,4 @@
-name: Ubuntu lifecycle comparisons
+name: Ubuntu panel timer comparison
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -10,11 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [3332, 3334]
-        group: [shutdown, theme]
+        variant: [base, themed, base_watcher, themed_watcher]
     env:
-      GROUP: ${{ matrix.group }}
-      SEED: ${{ matrix.seed }}
+      VARIANT: ${{ matrix.variant }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,9 +28,30 @@ jobs:
       - name: Prepare pinned application and toolkit
         run: |
           set -eu
-          base=9fa3c3cb396ebf8c5aab464ab404b90ccd506ebc
           cp .github/lifecycle.py "$RUNNER_TEMP/"
-          git checkout --detach "$base"
+          git fetch --no-tags --depth=1 https://github.com/COOLak/doublecmd.git refs/heads/ci/standalone-icons
+          test "$(git rev-parse FETCH_HEAD)" = "67682afce09f38fbeef1373941f07c60c6c3bdbb"
+          git show FETCH_HEAD:src/doublecmd.lpr > "$RUNNER_TEMP/probe.lpr"
+          git checkout --detach baa8568332a91600cd8e49eb7b8a2e7b3dbf6754
+          if [[ "$VARIANT" = themed* ]]; then
+            git checkout --detach FETCH_HEAD
+          else
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          s=(Path(os.environ['RUNNER_TEMP'])/'probe.lpr').read_text()
+          s=s[:s.index('procedure TestPanelIcons;')]+s[s.index('type\n  TSmoke'):]
+          s=s.replace('    TestTree;', "    DCDebug('CONTROL_OK');")
+          Path('src/doublecmd.lpr').write_text(s)
+          PY
+          fi
+          if [[ "$VARIANT" = *_watcher ]]; then
+            git fetch --no-tags --depth=2 https://github.com/doublecmd/doublecmd.git refs/pull/3334/head
+            test "$(git rev-parse FETCH_HEAD)" = 3df2c6ca852fd595016fce3c2fc82250acd9ab47
+            git diff FETCH_HEAD^ FETCH_HEAD | git apply --index
+          fi
+          git add src/doublecmd.lpr
+          echo "BUILD $VARIANT $(git write-tree) $(git -C lcl-src write-tree)"
       - name: Build release
         run: |
           sudo apt-get update -qq
@@ -44,41 +63,8 @@ jobs:
           fpc -iV
           lazbuild --version
           ./build.sh components gtk2 > "$RUNNER_TEMP/components.log" || { tail -50 "$RUNNER_TEMP/components.log"; exit 1; }
-          capture_build() {
-            local target="$RUNNER_TEMP/programs/$1"
-            local tree=$(git write-tree)
-            echo "BUILD $1 $tree $(git -C lcl-src write-tree)"
-            test "$tree" = "$2"
-            mkdir -p "$target"
-            git archive "$tree" | tar -xf - -C "$target"
-            lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
-            cp doublecmd "$target/doublecmd"
-          }
-          test_pr() {
-            git fetch --no-tags --depth=2 https://github.com/doublecmd/doublecmd.git "refs/pull/$1/head"
-            test "$(git rev-parse FETCH_HEAD)" = "$2"
-            git diff --binary FETCH_HEAD^ FETCH_HEAD > "$RUNNER_TEMP/change.patch"
-            git apply --index "$RUNNER_TEMP/change.patch"
-            capture_build "$3" "$4"
-            git apply -R --cached "$RUNNER_TEMP/change.patch"
-            git restore --worktree -- src install language
-          }
-          capture_build master 8d0feb63c8fcd3415ad02dd6609033a21a0e41e4
-          if [ "$GROUP" = shutdown ]; then
-            test_pr 3332 dc0303854b3cfcfdc2807d9eb7cc1d8cc220b8d1 close ab89601706ee40e35871eec9271064ca42f744ef
-            test_pr 3334 3df2c6ca852fd595016fce3c2fc82250acd9ab47 watcher b3330a101f753a5897da47bdd08058d4f44ee9cc
-            git apply --index "$RUNNER_TEMP/change.patch"
-            test_pr 3332 dc0303854b3cfcfdc2807d9eb7cc1d8cc220b8d1 combined 2fda32e0014af2d42fb7a3c17433d4cf15bc0c3f
-          else
-            git fetch --no-tags --depth=3 https://github.com/COOLak/doublecmd.git refs/heads/test/theme-folder-icons
-            test "$(git rev-parse FETCH_HEAD)" = "edf8f33cb03f6417e759ac0951dea9e9640c1f67"
-            git diff --binary baa8568332a91600cd8e49eb7b8a2e7b3dbf6754 FETCH_HEAD > "$RUNNER_TEMP/theme.patch"
-            git apply --index "$RUNNER_TEMP/theme.patch"
-            capture_build theme d4d930a04ef780a548929c934a35b8fd5560be76
-            test_pr 3332 dc0303854b3cfcfdc2807d9eb7cc1d8cc220b8d1 theme_close 4858afa3c87155be890c9c90f9235358427c9ca8
-            test_pr 3334 3df2c6ca852fd595016fce3c2fc82250acd9ab47 theme_watcher 125eae89a8fb78802a6dee9b9ea76c48732078ec
-          fi
-      - name: Compare four builds on the same machine
+          lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
+      - name: Repeat the same two timer ticks with fresh settings
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
