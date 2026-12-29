@@ -1,4 +1,4 @@
-name: Compare unmodified GTK2 entry points with and without the folder icon changes
+name: Repeat quick closes and isolate the folder icon tests on GTK2
 on:
   push:
     branches: [ci/ubuntu-lifecycle]
@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [3330, 3331, 3332, 3333]
+        lane: [quick1, quick2, quick3, quick4, profile1, profile2, outside, default]
     env:
       LANE: ${{ matrix.lane }}
-      SEED: ${{ matrix.lane }}
+      SEED: 57${{ strategy.job-index }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -47,6 +47,9 @@ jobs:
           export PATH="$PWD/lcl-src:$PATH"
           fpc -iV
           lazbuild --version
+          if [[ "$LANE" != quick* ]]; then
+            python3 .github/fixtures.py
+          fi
           for variant in master icons; do
             (
               cd "$RUNNER_TEMP/programs/$variant"
@@ -54,8 +57,12 @@ jobs:
               lazbuild src/doublecmd.lpi --bm=release --ws=gtk2 --build-all > "$RUNNER_TEMP/dc.log" || { tail -50 "$RUNNER_TEMP/dc.log"; exit 1; }
             )
           done
-      - name: Run 48 pairs with fresh profiles in balanced order
+      - name: Run quick closes or compare the original tests with a control
         run: |
           echo 'gtk-icon-theme-name = "Adwaita"' > "$HOME/.gtkrc-2.0"
           export XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory
-          dbus-run-session -- xvfb-run -a python3 -u .github/regular.py
+          if [[ "$LANE" = quick* ]]; then
+            dbus-run-session -- xvfb-run -a python3 -u .github/regular.py
+          else
+            dbus-run-session -- xvfb-run -a python3 -u .github/exercise.py
+          fi

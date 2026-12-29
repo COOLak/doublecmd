@@ -91,7 +91,8 @@ def trial(variant, n, same, tree, delay, mode, show):
         print('TRACE',variant,n,json.dumps(traces,separators=(',',':')))
     return status
 
-cases=list(itertools.product([False,True],[False,True],[.25,1.25],[0,1,2],[3],[False,True]))
+cases=list(itertools.product([False,True],[False,True],[.25],[0,1,2],[3],[False,True]))
+cases *= 2
 rng=random.Random(int(os.environ['SEED']))
 rng.shuffle(cases)
 counts=collections.Counter()
