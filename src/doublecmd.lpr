@@ -82,7 +82,7 @@ uses
   uGlobsPaths,
   uGlobs,
   fHackForm,
-  fMain,
+  fMain, ExtCtrls, uDisplayFile, uFileSystemFileSource,
   uAccentsUtils,
   dmHigh, dmHelpManager, dmCommonData,
   uShowMsg,
@@ -122,6 +122,74 @@ uses
 var
   LogPath: String;
 {$ENDIF}
+
+procedure TestTree;
+var
+  LeftPath, RightPath: String;
+  Images: TFolderImages;
+  function Icon(const Path: String; Direct: Boolean): PtrInt;
+  var
+    Sample: TDisplayFile;
+  begin
+    Sample:= TDisplayFile.Create(TFileSystemFileSource.CreateFileFromFile(Path));
+    try
+      if not Sample.FSFile.IsDirectory then Halt(40);
+      Result:= PixMapManager.GetIconByFile(Sample.FSFile, Direct, True, gShowIcons);
+    finally
+      Sample.Free;
+    end;
+  end;
+begin
+  DCDebug('TREE_PANEL ' + IntToStr(Ord(gShowIcons)));
+  LeftPath:= gpCfgDir+'left'+PathDelim+'Downloads';
+  RightPath:= gpCfgDir+'right'+PathDelim+'Downloads';
+  if Icon(LeftPath,True)<0 then Halt(41);
+  if Icon(LeftPath,True)=Icon(RightPath,True) then Halt(42);
+  if Icon(LeftPath,False)<>Icon(RightPath,False) then Halt(43);
+  DCDebug('PANEL_OK');
+  gSeparateTree:= True;
+  frmMain.UpdateShellTreeView;
+  frmMain.UpdateShellTreeView;
+  Images:= TFolderImages(frmMain.ShellTreeView.Images);
+  if Images.Count<>2 then Halt(44);
+  if Images.IndexForPath(LeftPath)<>1 then Halt(45);
+  if Images.IndexForPath(RightPath)<>0 then Halt(46);
+  gIconsExclude:= True;
+  gIconsExcludeDirs:= gpCfgDir+'left'+PathDelim;
+  if Images.IndexForPath(LeftPath)<>0 then Halt(47);
+  DCDebug('TREE_OK');
+end;
+
+type
+  TSmoke = class(TTimer)
+  public
+    Stage, Busy: Integer;
+    procedure Tick(Sender: TObject);
+  end;
+
+procedure TSmoke.Tick(Sender: TObject);
+begin
+  Enabled:= False;
+  if frmMain.LeftTabs.View[0].isLoadProcessing or frmMain.RightTabs.View[0].isLoadProcessing then
+  begin
+    Inc(Busy);
+    if Busy > 50 then Halt(55);
+    Enabled:= True;
+    Exit;
+  end;
+  if Stage=0 then
+  begin
+    Inc(Stage);
+    DCDebug('PANELS_IDLE');
+    TestTree;
+    Enabled:= True;
+  end
+  else
+    frmMain.Close;
+end;
+
+var
+  Smoke: TSmoke;
 
 begin
   // Initialize again
@@ -248,6 +316,11 @@ begin
 
       frmMain.Show;
       Application.ProcessMessages;
+      Smoke:= TSmoke.Create(frmMain);
+      Smoke.Enabled:= False;
+      Smoke.OnTimer:= @Smoke.Tick;
+      Smoke.Interval:= 1000;
+      Smoke.Enabled:= True;
       Application.Run;
 
       if not UniqueInstance.isAnotherDCRunningWhileIamTerminating then
