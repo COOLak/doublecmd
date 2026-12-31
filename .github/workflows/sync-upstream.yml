@@ -1,0 +1,34 @@
+name: Sync upstream master
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-master
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'COOLak/doublecmd' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Merge doublecmd/doublecmd into the fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream=$(gh api repos/doublecmd/doublecmd/branches/master --jq .commit.sha)
+          echo "Upstream master is $upstream"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/merges" \
+            -f base=master -f head="$upstream" \
+            -f commit_message="Merge doublecmd/doublecmd master at $upstream" --silent
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/$upstream...master" --jq .behind_by)
+          echo "Commits behind $upstream: $behind"
+          test "$behind" = 0
