@@ -124,6 +124,7 @@ private
   _watchRealPaths: NSMutableArray;
   _watchSubtree: Boolean;
   _stopping: Boolean;
+  _pendingSince: FSEventStreamEventId;
   _runLoop: CFRunLoopRef;
   _wakeSource: CFRunLoopSourceRef;
 
@@ -136,7 +137,7 @@ private
   _callback: TDarwinFSWatchCallBack;
   _latency: Integer;
   procedure wakeLocked;
-  function updateStream(const paths: NSArray): Boolean;
+  function updateStream(const paths: NSArray; since: FSEventStreamEventId): Boolean;
   procedure closeStream;
   procedure setWatchSubtree(value: Boolean);
   procedure handleEvents( const originalSession:TDarwinFSWatchEventSession );
@@ -515,6 +516,7 @@ begin
   _streamContext.info:= self;
   _lastEventId:= FSEventStreamEventId(kFSEventStreamEventIdSinceNow);
 
+  _pendingSince:= _lastEventId;
   _lock:= NSLock.new;
 end;
 
@@ -623,8 +625,11 @@ var
   event: TDarwinFSWatchEvent;
 begin
   event:= TDarwinFSWatchEvent.create( watchPath, internalEvent );
-  _callback( event );
-  event.Free;
+  try
+    _callback(event);
+  finally
+    event.Free;
+  end;
 end;
 
 procedure TDarwinFSWatcher.closeStream;
@@ -644,11 +649,11 @@ begin
   _streamPaths:= nil;
 end;
 
-function TDarwinFSWatcher.updateStream(const paths: NSArray): Boolean;
+function TDarwinFSWatcher.updateStream(const paths: NSArray; since: FSEventStreamEventId): Boolean;
 var
   stream: FSEventStreamRef;
 begin
-  if paths.isEqualToArray(_streamPaths) then Exit(True);
+  if Assigned(_streamPaths) and paths.isEqualToArray(_streamPaths) then Exit(True);
   closeStream;
   if paths.count = 0 then
   begin
@@ -656,8 +661,9 @@ begin
     Exit(True);
   end;
 
-  if _lastEventId = FSEventStreamEventId(kFSEventStreamEventIdSinceNow) then
-    _lastEventId:= FSEventsGetCurrentEventId();
+  // A lookup can arrive while a previous stream is still starting. Cover
+  // changes on the new path as well as undelivered events on retained paths.
+  if since < _lastEventId then _lastEventId:= since;
   stream:= FSEventStreamCreate(nil, @cdeclFSEventsCallback, @_streamContext,
               CFArrayRef(paths), _lastEventId, _latency / 1000, CREATE_FLAGS);
   if not Assigned(stream) then Exit(False);
@@ -694,6 +700,7 @@ var
   pool: NSAutoreleasePool;
   paths: NSArray;
   updated: Boolean;
+  since: FSEventStreamEventId;
 begin
   FillChar(context, SizeOf(context), 0);
   context.perform:= @pathsChanged;
@@ -717,11 +724,13 @@ begin
         try
           if _stopping then Break;
           paths:= _watchPaths.copy;
+          since:= _pendingSince;
+          _pendingSince:= FSEventStreamEventId(kFSEventStreamEventIdSinceNow);
         finally
           _lock.unlock;
         end;
         try
-          updated:= updateStream(paths);
+          updated:= updateStream(paths, since);
         finally
           paths.release;
         end;
@@ -778,14 +787,17 @@ procedure TDarwinFSWatcher.addPath( path:String );
 var
   nsPath: NSString;
   nsRealPath: NSString;
+  since: FSEventStreamEventId;
 begin
   if path<>PathDelim then
     path:= ExcludeTrailingPathDelimiter(path);
   nsPath:= StringToNSString(path);
   nsRealPath:= StringToNSString(toRealPath(path));
+  since:= FSEventsGetCurrentEventId();
   _lock.lock;
   try
     if _stopping or _watchPaths.containsObject(nsPath) then Exit;
+    if (since <> 0) and (since < _pendingSince) then _pendingSince:= since;
     _watchPaths.addObject(nsPath);
     _watchRealPaths.addObject( nsRealPath );
 
