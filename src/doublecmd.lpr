@@ -161,7 +161,7 @@ end;
 {$endif}
 type TTestView=class(TFileView);
 procedure Probe;
-var Dlg:TfrmCopyDlg; I:Integer; CanClose:Boolean; T:TBGTask; V:TFileView; F:TFileStream; Files:TFiles; Op:TFileSourceCopyOperation;
+var Action:TCloseAction; Dlg:TfrmCopyDlg; I:Integer; CanClose:Boolean; T:TBGTask; V:TFileView; F:TFileStream; Files:TFiles; Op:TFileSourceCopyOperation;
   procedure Drain;
   var J: Integer; Ready,Ok:Boolean;
   begin
@@ -292,6 +292,10 @@ begin
   DCDebug('AUDIT_TAB_PENDING='+BoolToStr(CanClose,True));
   Require(not CanClose,'view tab'); Query('VIEW_PENDING'); Require(not CanClose,'view quit');
   Require(not FinishedProbe,'task already ran');
+  Action:=caFree;
+  frmMain.frmMainClose(frmMain, Action);
+  Require(Action=caNone,'late callback permitted teardown');
+  DCDebug('AUDIT_CLOSE_VETO_OK');
   Drain;
   Require(FinishedProbe,'task callback');
   frmMain.LeftTabs.NewPage(V);
@@ -342,15 +346,19 @@ begin
   V:=frmMain.LeftTabs.View[0];
   Drain;
   {$ifdef DARWIN}Require(not NSApp.isActive and not frmMain.Visible,'foreground');{$endif}
-  Dlg:=TfrmCopyDlg.Create(frmMain,cmdtCopy,V.FileSource,V.FileSource,nil);
-  Dlg.edtDst.Visible:=True;
-  Dlg.edtDst.ProbeInput(gpCfgDir+'dirA'+PathDelim+'Gre');
-  Require(BGManager.HasTasks(Dlg),'dialog lookup absent');
-  Dlg.Free;
-  Require(BGManager.HasTasks,'dropped cancelled task');
+  for I:=1 to 24 do
+  begin
+    Dlg:=TfrmCopyDlg.Create(frmMain,cmdtCopy,V.FileSource,V.FileSource,nil);
+    Dlg.edtDst.Visible:=True;
+    Dlg.edtDst.ProbeInput(gpCfgDir+'dirA'+PathDelim+'Gre');
+    Require(BGManager.HasTasks(Dlg),'dialog lookup absent');
+    Dlg.Free;
+    Require(BGManager.HasTasks,'dropped cancelled task');
+  end;
   Drain;
   Require(not BGManager.HasTasks,'orphaned task');
   DCDebug('AUDIT_DIALOG_RELEASE_OK');
+  Query('AFTER_DISPOSAL'); Require(CanClose,'quit after disposal');
   CheckShutdown;
   {$endif}
   DCDebug('PROBE_OK');
