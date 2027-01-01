@@ -127,12 +127,23 @@ var
 type
   TProbeTask=class
     procedure Work(const A:TObject);
+    procedure HeldWork(const A:TObject);
     procedure Finish;
   end;
 var
+  Started,Released:LongInt;
   FinishedProbe:Boolean;
   ResizeCount:Integer;
   TestTask:TProbeTask;
+procedure TProbeTask.HeldWork(const A:TObject);
+var J:Integer;
+begin
+  InterlockedExchange(Started,1);
+  for J:=1 to 10000 do begin
+    if InterlockedCompareExchange(Released,0,0)<>0 then Exit;
+    Sleep(1);
+  end;
+end;
 procedure TProbeTask.Work(const A:TObject);
 begin Sleep(120);end;
 procedure TProbeTask.Finish;
@@ -141,10 +152,31 @@ procedure Require(ok:boolean;msg:string);
 begin if not ok then raise Exception.Create(msg); end;
 {$ifdef CHECK_LIFE}
 procedure CheckShutdown;
-var M:TBGManager; T:TBGTask;
+var M:TBGManager; T:TBGTask; C:TComponent; J:Integer;
 begin
   M:=TBGManager.Create;
   try
+    C:=TComponent.Create(nil);
+    FinishedProbe:=False;
+    T:=TBGTask.Create(C,@TestTask.HeldWork,nil);
+    T.onFinishedUI:=@TestTask.Finish;
+    M.background(T);
+    for J:=1 to 2000 do begin
+      Application.ProcessMessages;
+      if InterlockedCompareExchange(Started,0,0)=1 then Break;
+      Sleep(2);
+    end;
+    Require(Started=1,'held worker never started');
+    C.Free;
+    Require(M.HasTasks and not M.TryBeginShutdown,'held task dropped early');
+    InterlockedExchange(Released,1);
+    for J:=1 to 2000 do begin
+      Application.ProcessMessages;
+      if not M.HasTasks then Break;
+      Sleep(2);
+    end;
+    Require(not M.HasTasks and not FinishedProbe,'cancelled callback');
+    DCDebug('AUDIT_HELD_OK');
     Require(M.TryBeginShutdown,'seal empty manager');
     FinishedProbe:=False;
     T:=TBGTask.Create(nil,@TestTask.Work,nil);
@@ -165,14 +197,16 @@ var Action:TCloseAction; Dlg:TfrmCopyDlg; I:Integer; CanClose:Boolean; T:TBGTask
   procedure Drain;
   var J: Integer; Ready,Ok:Boolean;
   begin
-    for J:=1 to 1000 do begin
+    for J:=1 to 5000 do begin
+      CheckSynchronize;
       Application.ProcessMessages;
       frmMain.LeftTabs.CloseQuery(Application,Ready);
       frmMain.RightTabs.CloseQuery(Application,Ok);
-      if Ready and Ok and (J>=80) then Break;
+      if (J=1000) or (J=3000) then DCDebug('AUDIT_WAIT '+BoolToStr(Ready,True)+' '+BoolToStr(Ok,True)+' '+BoolToStr(BGManager.HasTasks,True));
+      if Ready and Ok and not BGManager.HasTasks and (J>=80) then Break;
       Sleep(5);
     end;
-    Require(J<1000,'did not settle');
+    Require(J<5000,'did not settle');
   end;
   procedure Query(const Tag:String);
   begin
@@ -353,7 +387,7 @@ begin
     Dlg.edtDst.ProbeInput(gpCfgDir+'dirA'+PathDelim+'Gre');
     Require(BGManager.HasTasks(Dlg),'dialog lookup absent');
     Dlg.Free;
-    Require(BGManager.HasTasks,'dropped cancelled task');
+    // It is also valid for a cancelled worker to have already finished.
   end;
   Drain;
   Require(not BGManager.HasTasks,'orphaned task');
