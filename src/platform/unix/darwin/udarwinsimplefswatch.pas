@@ -52,7 +52,7 @@ constructor TSimpleDarwinFSWatcher.Create(
   const path:String;
   const callback:TDarwinFSWatchCallBack );
 begin
-  Inherited Create( false );
+  inherited Create(True);
   _callback:= callback;
   _monitor:= TDarwinFSWatcher.create( handleEvent );
   _monitor.addPath( path );
@@ -60,8 +60,9 @@ end;
 
 destructor TSimpleDarwinFSWatcher.Destroy;
 begin
-  FreeAndNil( _monitor );
-  inherited;
+  if Assigned(_monitor) then stop;
+  inherited Destroy; // join before freeing the callback target
+  FreeAndNil(_monitor);
 end;
 
 end.

@@ -79,7 +79,6 @@ type
   private
     procedure createWatcher;
     procedure destroyWatcher;
-    procedure tryDestroyWatcher( data: PtrInt );
     function findWatch(const path: String; const event: TFSWatcherEvent): Integer;
   private
     function toFileSourceEvent( event: TDarwinFSWatchEvent;
@@ -241,8 +240,11 @@ end;
 
 procedure TiCloudDriveWatcher.createWatcher;
 begin
-  if _watcher <> nil then
+  if Assigned(_watcher) then
+  begin
+    _watcher.monitor.addPath(uDCUtils.ReplaceTilde(iCloudDriveConfig.path.base));
     Exit;
+  end;
 
   _watcher:= TSimpleDarwinFSWatcher.Create(
     uDCUtils.ReplaceTilde( iCloudDriveConfig.path.base ),
@@ -258,17 +260,6 @@ begin
 
   _watcher.stop();
   FreeAndNil( _watcher );
-end;
-
-procedure TiCloudDriveWatcher.tryDestroyWatcher( data: PtrInt );
-begin
-  _lockObject.Acquire;
-  try
-    if _watcherItems.Count = 0 then
-      destroyWatcher;
-  finally
-    _lockObject.Release;
-  end;
 end;
 
 function TiCloudDriveWatcher.findWatch(const path: String; const event: TFSWatcherEvent): Integer;
@@ -383,7 +374,7 @@ begin
 
     _watcherItems.Delete( index );
     if _watcherItems.count = 0 then
-      Application.QueueAsyncCall( @tryDestroyWatcher, PtrInt(self) );
+      _watcher.monitor.clearPath;
   finally
     _lockObject.Release;
   end;
@@ -397,7 +388,6 @@ end;
 
 destructor TiCloudDriveWatcher.Destroy;
 begin
-  application.RemoveAsyncCalls( self );
   destroyWatcher;
   FreeAndNil( _watcherItems );
   FreeAndNil( _lockObject );
