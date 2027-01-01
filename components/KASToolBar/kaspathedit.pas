@@ -106,6 +106,9 @@ type
     onKeyRETURN: TNotifyEvent;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure ProbeInput(const S:String);
+    function ProbeFirst:String;
+    procedure ProbeCancel(Kind:Integer);
     property Mate: IKASPathEditMate read FMate write FMate;
   published
     property ObjectTypes: TObjectTypes read FObjectTypes write SetObjectTypes;
@@ -169,6 +172,30 @@ begin
   Result:= FPanel<>nil;
 end;
 
+procedure TKASPathEdit.ProbeInput(const S:String);
+begin
+  Modified:=False;
+  Text:=S;
+  AutoComplete(Text);
+end;
+
+procedure TKASPathEdit.ProbeCancel(Kind:Integer);
+var K:Word;
+begin
+  case Kind of
+    1: DoExit;
+    2: begin K:=VK_ESCAPE; onKeyESCAPE:=nil; handleSpecialKeys(K);end;
+    3: Visible:=False;
+    4: ProbeInput('');
+  end;
+end;
+
+function TKASPathEdit.ProbeFirst:String;
+begin
+  if FListBox.Items.Count=0 then Exit('EMPTY');
+  Result:=FListBox.Items[0];
+end;
+
 procedure TKASPathEdit.onUpdateFileList(const objParam: TObject);
 var
   param: TUpdateFileListParam absolute objParam;
@@ -223,7 +250,7 @@ begin
   if FListBox.Items.Count = 0 then HideListBox;
   if FListBox.Items.Count > 0 then
   begin
-    ShowListBox;
+    Exit;
     // Calculate ListBox height
     with FListBox.ItemRect(0) do
     I:= Bottom - Top; // TListBox.ItemHeight sometimes don't work under GTK2

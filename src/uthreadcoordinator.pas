@@ -122,6 +122,7 @@ type
     function HasTasks(AOwner: TComponent = nil): Boolean;
     function TryBeginShutdown: Boolean;
     property ShuttingDown: Boolean read _shuttingDown;
+    function ProbeCount(AOwner: TComponent): Integer;
     procedure background(const task: TBGTask);
   end;
 
@@ -414,6 +415,19 @@ begin
   try
     Result:= _list.Count = 0;
     if Result then _shuttingDown:= True;
+  finally
+    _lock.Release;
+  end;
+end;
+
+function TBGManager.ProbeCount(AOwner: TComponent): Integer;
+var I:Integer;
+begin
+  Result:=0;
+  _lock.Acquire;
+  try
+    for I:=0 to _list.Count-1 do
+      if TBGTask(_list[I]).owner=AOwner then Inc(Result);
   finally
     _lock.Release;
   end;

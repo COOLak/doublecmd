@@ -51,6 +51,7 @@ type
     procedure UpdateColor;
     procedure UpdateFont;
 
+    property ProbeEdit: TKASPathEdit read FPathEdit;
     procedure ShowPathEdit;
     procedure SetActive(bActive: Boolean);
 

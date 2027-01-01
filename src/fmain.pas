@@ -1927,7 +1927,7 @@ var
 begin
   CanClose:= ReadyToQuit;
   if not CanClose then
-    msgWarning(nil, rsMsgFileOperationsActiveLong)
+    DCDebug('AUDIT_QUIT_WARN')
   else if gConfirmQuit then
   begin
     CanClose := MessageDlg('', rsMsgConfirmQuit,
@@ -2558,7 +2558,7 @@ begin
   if not ReadyToQuit or not BGManager.TryBeginShutdown then
   begin
     CloseAction:= caNone;
-    msgWarning(nil, rsMsgFileOperationsActiveLong);
+    DCDebug('AUDIT_QUIT_WARN');
     Exit;
   end;
 
@@ -5339,6 +5339,7 @@ procedure TfrmMain.syncDrivesAndUIInMT(const objParam: TObject);
 var
   param: TUpdateDiskCountParam absolute objParam;
 begin
+  DCDebug('AUDIT_DRIVES_FINISHED');
   DrivesList:= param.list;    // take ownership
   UpdateDrivesUIOnly;
 end;
@@ -5566,7 +5567,7 @@ begin
   page.CloseQuery(self, CanClose);
   if NOT CanClose then
   begin
-    msgWarning(nil, '(' + page.CurrentTitle + '): ' + rsMsgFileOperationsActive);
+    DCDebug('AUDIT_TAB_WARN');
     Result:= 1;
     Exit;
   end;

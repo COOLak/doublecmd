@@ -846,6 +846,13 @@ end;
 
 procedure TOrderedFileView.SetActiveFilename(aFilePath: String);
 begin
+  if aFilePath='test-raise' then raise Exception.Create('test-raise');
+  if aFilePath='left' then
+  begin
+    if self.isLoadProcessing then WriteLn(StdErr,'AUDIT_SELECTION_BUSY')
+    else WriteLn(StdErr,'AUDIT_SELECTION_IDLE');
+    Flush(StdErr);
+  end;
   if isCreateWorkerWorking then
   begin
     // File list is currently loading - remember requested file for later.
